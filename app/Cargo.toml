@@ -1,0 +1,31 @@
+[package]
+name = "risus-companion-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "risus-companion"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "1.18.1", features = ["backend-android-activity-06"] }
+
+[build-dependencies]
+slint-build = "1.18.1"
+
+[package.metadata.android]
+package = "com.davandr.risuscompanion"
+apk_name = "risus-companion"
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 36
+
+[package.metadata.android.application.activity]
+orientation = "portrait"

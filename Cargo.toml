@@ -1,0 +1,13 @@
+[workspace]
+members = [
+    "crates/risus-core",
+    "crates/risus-store",
+    "app",
+]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "LicenseRef-Proprietary"
+rust-version = "1.92"
+version = "0.1.0"

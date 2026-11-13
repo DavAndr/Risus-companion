@@ -1,0 +1,27 @@
+import { Translations } from "../translations/es-AR.slint";
+
+export component MainWindow inherits Window {
+    title: Translations.app-title;
+    preferred-width: 360px;
+    preferred-height: 640px;
+    background: #f5f1e8;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 12px;
+
+        Text {
+            text: Translations.welcome;
+            color: #25211b;
+            font-size: 24px;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: Translations.phase-label;
+            color: #675e52;
+            font-size: 16px;
+            horizontal-alignment: center;
+        }
+    }
+}
