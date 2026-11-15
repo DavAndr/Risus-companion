@@ -14,10 +14,18 @@ name = "risus-companion"
 path = "src/main.rs"
 
 [dependencies]
-slint = { version = "1.18.1", features = ["backend-android-activity-06"] }
+directories = "6.0"
+risus-core = { path = "../crates/risus-core" }
+risus-store = { path = "../crates/risus-store" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.18.1", default-features = false, features = ["accessibility", "backend-android-activity-06", "compat-1-18", "renderer-femtovg"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.18.1", default-features = false, features = ["accessibility", "backend-winit", "compat-1-18", "renderer-femtovg"] }
 
 [build-dependencies]
-slint-build = "1.18.1"
+slint-build = { version = "1.18.1", default-features = false, features = ["compat-1-18"] }
 
 [package.metadata.android]
 package = "com.davandr.risuscompanion"

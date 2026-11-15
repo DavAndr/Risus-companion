@@ -1,27 +1,570 @@
 import { Translations } from "../translations/es-AR.slint";
+import { Button, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct CharacterCard {
+    id: string,
+    name: string,
+    cliche-count: int,
+}
+
+export struct ClicheItem {
+    name: string,
+    dice: int,
+    double-pump: bool,
+    tools: string,
+}
+
+export struct HookItem {
+    value: string,
+}
+
+export struct ValidationItem {
+    code: string,
+    is-error: bool,
+}
+
+component ClicheEditor inherits Rectangle {
+    in property <ClicheItem> item;
+    in property <int> item-index;
+    callback cliche-name-changed(int, string);
+    callback cliche-tools-changed(int, string);
+    callback cliche-dice-changed(int, int);
+    callback cliche-double-pump-changed(int);
+    callback move-requested(int, int);
+    callback remove-requested(int);
+
+    height: 280px;
+    background: #fffdf8;
+    border-radius: 8px;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 4px;
+
+        Text { text: Translations.cliche-name; }
+        LineEdit {
+            text: root.item.name;
+            height: 48px;
+            edited => root.cliche-name-changed(root.item-index, self.text);
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: Translations.dice-label + ": " + root.item.dice;
+                vertical-alignment: center;
+            }
+
+            Button {
+                text: "-";
+                width: 48px;
+                height: 48px;
+                clicked => root.cliche-dice-changed(root.item-index, max(0, root.item.dice - 1));
+            }
+
+            Button {
+                text: "+";
+                width: 48px;
+                height: 48px;
+                clicked => root.cliche-dice-changed(root.item-index, min(6, root.item.dice + 1));
+            }
+
+            Button {
+                text: root.item.double-pump ? Translations.double-pump-enabled : Translations.double-pump-disabled;
+                height: 48px;
+                clicked => root.cliche-double-pump-changed(root.item-index);
+            }
+        }
+
+        Text { text: Translations.tools-label; }
+        TextEdit {
+            text: root.item.tools;
+            height: 56px;
+            edited => root.cliche-tools-changed(root.item-index, self.text);
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: Translations.move-up;
+                height: 48px;
+                clicked => root.move-requested(root.item-index, -1);
+            }
+            Button {
+                text: Translations.move-down;
+                height: 48px;
+                clicked => root.move-requested(root.item-index, 1);
+            }
+            Button {
+                text: Translations.remove;
+                height: 48px;
+                clicked => root.remove-requested(root.item-index);
+            }
+        }
+    }
+}
 
 export component MainWindow inherits Window {
     title: Translations.app-title;
     preferred-width: 360px;
-    preferred-height: 640px;
+    preferred-height: 720px;
     background: #f5f1e8;
 
-    VerticalLayout {
-        alignment: center;
-        spacing: 12px;
+    in-out property <int> screen: 0;
+    in-out property <[CharacterCard]> characters: [];
+    in-out property <[ClicheItem]> cliches: [];
+    in-out property <[HookItem]> hooks: [];
+    in-out property <[ValidationItem]> validation-issues: [];
+    in-out property <string> character-name: "";
+    in-out property <string> character-description: "";
+    in-out property <string> character-tale: "";
+    in-out property <string> search-query: "";
+    in-out property <string> view-name: "";
+    in-out property <string> view-description: "";
+    in-out property <string> view-tale: "";
+    in-out property <string> view-lucky-shots: "";
+    in-out property <int> view-lucky-shots-dice: 0;
+    in-out property <int> view-lucky-shots-used: 0;
+    in-out property <int> view-lucky-shots-total: 0;
+    in-out property <string> error-message: "";
+    in-out property <bool> recovered-draft: false;
+    in-out property <int> lucky-shots-dice: 0;
+    in-out property <int> budget-spent: 0;
+    in-out property <int> budget-total: 10;
+    in-out property <bool> budget-exceeded: false;
+    in-out property <bool> show-delete-confirmation: false;
+    in-out property <bool> show-unsaved-confirmation: false;
+    in-out property <string> pending-delete-id: "";
+    in-out property <string> selected-character-id: "";
+
+    callback create-character();
+    callback open-character(string);
+    callback edit-character();
+    callback duplicate-character(string);
+    callback request-delete(string);
+    callback confirm-delete();
+    callback cancel-delete();
+    callback save-character();
+    callback cancel-editing();
+    callback discard-changes();
+    callback keep-editing();
+    callback search-changed(string);
+    callback draft-changed();
+    callback cliche-name-changed(int, string);
+    callback cliche-tools-changed(int, string);
+    callback cliche-dice-changed(int, int);
+    callback cliche-double-pump-changed(int);
+    callback add-cliche();
+    callback move-cliche(int, int);
+    callback remove-cliche(int);
+    callback hook-changed(int, string);
+    callback remove-hook(int);
+    callback add-hook();
+    callback add-lucky-shot-die();
+    callback remove-lucky-shot-die();
+    callback dismiss-error();
+
+    if root.error-message != "" : Rectangle {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: 64px;
+        background: #f5d6d2;
+        border-radius: 8px;
+
+        HorizontalLayout {
+            padding: 8px;
+            Text {
+                text: Translations.error-title + ": " + root.error-message;
+                color: #84251b;
+                vertical-alignment: center;
+            }
+            Button {
+                text: Translations.dismiss-error;
+                width: 52px;
+                height: 48px;
+                clicked => root.dismiss-error();
+            }
+        }
+    }
+
+    if root.recovered-draft && root.error-message == "" : Rectangle {
+        x: 8px;
+        y: 8px;
+        width: parent.width - 16px;
+        height: 56px;
+        background: #dcebdc;
+        border-radius: 8px;
+        Text {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            height: 40px;
+            text: Translations.draft-recovered;
+            color: #315d3b;
+            vertical-alignment: center;
+        }
+    }
+
+    if root.screen == 0 : VerticalLayout {
+        x: 16px;
+        y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
+        width: parent.width - 32px;
+        height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
+        spacing: 8px;
 
         Text {
-            text: Translations.welcome;
-            color: #25211b;
+            text: Translations.character-list-title;
             font-size: 24px;
+            color: #25211b;
+        }
+        Text { text: Translations.search-label; }
+        LineEdit {
+            text <=> root.search-query;
+            height: 48px;
+            edited => root.search-changed(self.text);
+        }
+        Button {
+            text: Translations.new-character;
+            height: 52px;
+            clicked => root.create-character();
+        }
+        Button {
+            text: Translations.about;
+            height: 48px;
+            clicked => { root.screen = 3; }
+        }
+
+        if root.characters.length == 0 : Text {
+            text: Translations.empty-list;
+            color: #675e52;
             horizontal-alignment: center;
         }
 
-        Text {
-            text: Translations.phase-label;
-            color: #675e52;
-            font-size: 16px;
-            horizontal-alignment: center;
+        ListView {
+            height: parent.height - 180px;
+            for character in root.characters : Rectangle {
+                height: 132px;
+                background: #fffdf8;
+                border-radius: 8px;
+
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    VerticalLayout {
+                        Text {
+                            text: character.name;
+                            font-size: 18px;
+                            color: #25211b;
+                        }
+                        Text {
+                            text: character.cliche-count + " " + Translations.cliche-count-label;
+                            color: #675e52;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Button {
+                            text: Translations.open-character;
+                            height: 48px;
+                            clicked => root.open-character(character.id);
+                        }
+                        Button {
+                            text: Translations.duplicate-character;
+                            height: 48px;
+                            clicked => root.duplicate-character(character.id);
+                        }
+                        Button {
+                            text: Translations.delete-character;
+                            height: 48px;
+                            clicked => root.request-delete(character.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.screen == 1 : VerticalLayout {
+        x: 16px;
+        y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
+        width: parent.width - 32px;
+        height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
+        spacing: 8px;
+
+        Text { text: Translations.edit-character; font-size: 24px; }
+
+        ScrollView {
+            height: parent.height - 128px;
+            VerticalLayout {
+                spacing: 8px;
+
+                Text { text: Translations.name-label; }
+                LineEdit {
+                    text <=> root.character-name;
+                    height: 48px;
+                    edited => root.draft-changed();
+                }
+                Text { text: Translations.description-label; }
+                TextEdit {
+                    text <=> root.character-description;
+                    height: 72px;
+                    edited => root.draft-changed();
+                }
+                Text { text: Translations.primary-cliche-note; color: #675e52; }
+                Text { text: Translations.cliches-title; font-size: 20px; }
+
+                for cliche[index] in root.cliches : ClicheEditor {
+                    item: cliche;
+                    item-index: index;
+                    cliche-name-changed(index, value) => root.cliche-name-changed(index, value);
+                    cliche-tools-changed(index, value) => root.cliche-tools-changed(index, value);
+                    cliche-dice-changed(index, value) => root.cliche-dice-changed(index, value);
+                    cliche-double-pump-changed(index) => root.cliche-double-pump-changed(index);
+                    move-requested(index, offset) => root.move-cliche(index, offset);
+                    remove-requested(index) => root.remove-cliche(index);
+                }
+
+                Button {
+                    text: Translations.add-cliche;
+                    height: 52px;
+                    clicked => root.add-cliche();
+                }
+
+                Text { text: Translations.lucky-shots-label; font-size: 20px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.lucky-shots-dice + " " + Translations.dice-unit + " / " + (root.lucky-shots-dice * 3) + " " + Translations.uses-unit;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: "-";
+                        width: 48px;
+                        height: 48px;
+                        clicked => root.remove-lucky-shot-die();
+                    }
+                    Button {
+                        text: "+";
+                        width: 48px;
+                        height: 48px;
+                        clicked => root.add-lucky-shot-die();
+                    }
+                }
+
+                Text { text: Translations.hooks-title; font-size: 20px; }
+                for hook[index] in root.hooks : HorizontalLayout {
+                    height: 48px;
+                    LineEdit {
+                        text: hook.value;
+                        height: 48px;
+                        edited => root.hook-changed(index, self.text);
+                    }
+                    Button {
+                        text: Translations.remove;
+                        width: 80px;
+                        height: 48px;
+                        clicked => root.remove-hook(index);
+                    }
+                }
+                Button {
+                    text: Translations.add-hook;
+                    height: 52px;
+                    clicked => root.add-hook();
+                }
+
+                Text { text: Translations.tale-label; font-size: 20px; }
+                TextEdit {
+                    text <=> root.character-tale;
+                    height: 100px;
+                    edited => root.draft-changed();
+                }
+
+                Text {
+                    text: Translations.budget-label + ": " + root.budget-spent + " / " + root.budget-total;
+                    color: root.budget-exceeded ? #a83226 : #315d3b;
+                    font-size: 18px;
+                }
+                Rectangle {
+                    width: root.width - 32px;
+                    height: 12px;
+                    background: #d7d0c4;
+                    border-radius: 6px;
+                    Rectangle {
+                        height: parent.height;
+                        width: root.budget-total > 0
+                            ? parent.width * min(root.budget-spent, root.budget-total) / root.budget-total
+                            : 0px;
+                        background: root.budget-exceeded ? #a83226 : #58835b;
+                        border-radius: 6px;
+                    }
+                }
+                Text { text: Translations.validation-title; font-size: 20px; }
+                for issue in root.validation-issues : Text {
+                    text: Translations.validation-message(issue.code);
+                    color: issue.is-error ? #a83226 : #805d19;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: Translations.cancel-editing;
+                height: 52px;
+                clicked => root.cancel-editing();
+            }
+            Button {
+                text: Translations.save-character;
+                height: 52px;
+                clicked => root.save-character();
+            }
+        }
+    }
+
+    if root.screen == 2 : VerticalLayout {
+        x: 16px;
+        y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
+        width: parent.width - 32px;
+        height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
+        spacing: 8px;
+
+        Text { text: root.view-name; font-size: 26px; color: #25211b; }
+        ScrollView {
+            height: parent.height - 128px;
+            VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.view-description == "" ? Translations.no-description : root.view-description;
+                    wrap: word-wrap;
+                }
+                Text { text: Translations.view-cliches-title; font-size: 20px; }
+                Text { text: Translations.primary-cliche-note; color: #675e52; }
+                for cliche in root.cliches : VerticalLayout {
+                    Text {
+                        text: cliche.name + " " + (cliche.double-pump ? "[" + cliche.dice + "]" : "(" + cliche.dice + ")");
+                        font-size: 18px;
+                    }
+                    if cliche.tools != "" : Text { text: Translations.tools-label + ": " + cliche.tools; wrap: word-wrap; }
+                }
+                Text {
+                    text: Translations.lucky-shots-label + ": " + root.view-lucky-shots-dice + " " + Translations.purchased-label + ", " + root.view-lucky-shots-used + " / " + root.view-lucky-shots-total + " " + Translations.uses-unit;
+                }
+                Text { text: Translations.view-hooks-title; font-size: 20px; }
+                if root.hooks.length == 0 : Text { text: Translations.no-hooks; }
+                for hook in root.hooks : Text { text: hook.value; }
+                Text { text: Translations.view-tale-title; font-size: 20px; }
+                Text { text: root.view-tale == "" ? Translations.no-tale : root.view-tale; wrap: word-wrap; }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: Translations.back-to-list;
+                    height: 52px;
+                    clicked => root.cancel-editing();
+                }
+                Button {
+                    text: Translations.edit-character;
+                    height: 52px;
+                    clicked => root.edit-character();
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: Translations.duplicate-character;
+                    height: 52px;
+                    clicked => root.duplicate-character(root.selected-character-id);
+                }
+                Button {
+                    text: Translations.delete-character;
+                    height: 52px;
+                    clicked => root.request-delete(root.selected-character-id);
+                }
+            }
+        }
+    }
+
+    if root.screen == 3 : VerticalLayout {
+        x: 16px;
+        y: !root.recovered-draft && root.error-message == "" ? 16px : 72px;
+        width: parent.width - 32px;
+        height: parent.height - 32px;
+        spacing: 12px;
+        Text { text: Translations.about; font-size: 24px; }
+        Text { text: Translations.about-credit; font-size: 18px; }
+        Text { text: Translations.private-use-notice; wrap: word-wrap; }
+        Button {
+            text: Translations.back-to-list;
+            height: 52px;
+            clicked => { root.screen = 0; }
+        }
+    }
+
+    if root.show-delete-confirmation : Rectangle {
+        x: 16px;
+        y: parent.height / 3;
+        width: parent.width - 32px;
+        height: 180px;
+        background: #fffdf8;
+        border-radius: 12px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text { text: Translations.delete-confirm-title; font-size: 20px; }
+            Text { text: Translations.delete-confirm-detail; }
+            HorizontalLayout {
+                Button {
+                    text: Translations.keep-character;
+                    height: 52px;
+                    clicked => root.cancel-delete();
+                }
+                Button {
+                    text: Translations.confirm-delete;
+                    height: 52px;
+                    clicked => root.confirm-delete();
+                }
+            }
+        }
+    }
+
+    if root.show-unsaved-confirmation : Rectangle {
+        x: 16px;
+        y: parent.height / 3;
+        width: parent.width - 32px;
+        height: 180px;
+        background: #fffdf8;
+        border-radius: 12px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text { text: Translations.unsaved-title; font-size: 20px; }
+            Text { text: Translations.unsaved-detail; }
+            HorizontalLayout {
+                Button {
+                    text: Translations.keep-editing;
+                    height: 52px;
+                    clicked => root.keep-editing();
+                }
+                Button {
+                    text: Translations.discard-changes;
+                    height: 52px;
+                    clicked => root.discard-changes();
+                }
+                Button {
+                    text: Translations.save-character;
+                    height: 52px;
+                    clicked => root.save-character();
+                }
+            }
         }
     }
 }

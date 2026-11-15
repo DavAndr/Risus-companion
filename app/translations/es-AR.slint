@@ -1,5 +1,77 @@
 export global Translations {
     out property <string> app-title: "Risus Companion";
-    out property <string> welcome: "¡Hola, Risus Companion!";
-    out property <string> phase-label: "Fase 0: base de la aplicación";
+    out property <string> character-list-title: "Mis personajes";
+    out property <string> about: "Acerca de / Créditos";
+    out property <string> about-credit: "Risus: The Anything RPG © S. John Ross";
+    out property <string> private-use-notice: "Para uso privado y no comercial.";
+    out property <string> search-label: "Buscar";
+    out property <string> empty-list: "No hay personajes para mostrar.";
+    out property <string> new-character: "Nuevo personaje";
+    out property <string> open-character: "Ver ficha";
+    out property <string> duplicate-character: "Duplicar";
+    out property <string> delete-character: "Eliminar";
+    out property <string> back-to-list: "Volver";
+    out property <string> edit-character: "Modificar ficha";
+    out property <string> save-character: "Guardar ficha";
+    out property <string> cancel-editing: "Cancelar";
+    out property <string> name-label: "Nombre";
+    out property <string> description-label: "Descripción";
+    out property <string> cliches-title: "Clichés";
+    out property <string> add-cliche: "Agregar cliché";
+    out property <string> cliche-name: "Nombre del cliché";
+    out property <string> tools-label: "Herramientas del oficio";
+    out property <string> double-pump-label: "Double-pump";
+    out property <string> double-pump-enabled: "Double-pump: sí";
+    out property <string> double-pump-disabled: "Double-pump: no";
+    out property <string> dice-label: "Dados";
+    out property <string> dice-unit: "dados";
+    out property <string> uses-unit: "usos";
+    out property <string> purchased-label: "comprados";
+    out property <string> hooks-title: "Hooks (defectos significativos)";
+    out property <string> add-hook: "Agregar Hook";
+    out property <string> hook-label: "Hook";
+    out property <string> tale-label: "Tale (biografía)";
+    out property <string> lucky-shots-label: "Lucky Shots";
+    out property <string> budget-label: "Presupuesto (gastado / total)";
+    out property <string> validation-title: "Revisá la ficha";
+    out property <string> delete-confirm-title: "¿Eliminar esta ficha?";
+    out property <string> delete-confirm-detail: "Esta acción no se puede deshacer.";
+    out property <string> confirm-delete: "Sí, eliminar";
+    out property <string> keep-character: "Conservar";
+    out property <string> unsaved-title: "Hay cambios sin guardar";
+    out property <string> unsaved-detail: "¿Querés guardarlos antes de salir?";
+    out property <string> discard-changes: "Descartar cambios";
+    out property <string> keep-editing: "Seguir editando";
+    out property <string> view-cliches-title: "Cómo se define";
+    out property <string> view-hooks-title: "Hooks";
+    out property <string> view-tale-title: "Tale";
+    out property <string> no-description: "Sin descripción.";
+    out property <string> no-cliches: "Sin clichés";
+    out property <string> primary-cliche-note: "El primer cliché es el Primario.";
+    out property <string> cliche-count-label: "clichés";
+    out property <string> lucky-shots-help: "Cada dado comprado da 3 usos.";
+    out property <string> no-hooks: "Sin Hooks.";
+    out property <string> no-tale: "Sin Tale.";
+    out property <string> move-up: "Subir";
+    out property <string> move-down: "Bajar";
+    out property <string> remove: "Quitar";
+    out property <string> error-title: "No se pudo completar la operación";
+    out property <string> dismiss-error: "Cerrar";
+    out property <string> draft-recovered: "Se recuperó el borrador que quedó sin guardar.";
+
+    public pure function validation-message(code: string) -> string {
+        if code == "empty-name" { return "El nombre del personaje no puede quedar vacío."; }
+        if code == "no-cliches" { return "Agregá al menos un cliché."; }
+        if code == "empty-cliche-name" { return "Cada cliché necesita un nombre."; }
+        if code == "cliche-dice-out-of-range" { return "El rango de un cliché debe estar entre 1 y 6."; }
+        if code == "cliche-above-creation-limit" { return "Un cliché supera el tope de dados de creación."; }
+        if code == "empty-hook" { return "Hay un Hook sin describir."; }
+        if code == "too-many-hooks" { return "Se supera la cantidad máxima de Hooks."; }
+        if code == "budget-exceeded" { return "El gasto supera el presupuesto disponible."; }
+        if code == "unspent-budget" { return "Quedaron dados del presupuesto sin gastar."; }
+        if code == "duplicate-cliche" { return "Hay nombres de clichés repetidos."; }
+        if code == "lucky-shots-usage-exceeded" { return "Los usos de Lucky Shots superan los comprados."; }
+        if code == "unsupported-schema-version" { return "La ficha usa una versión de datos no compatible."; }
+        return "Revisá este dato de la ficha.";
+    }
 }
