@@ -416,8 +416,7 @@ mod tests {
     fn saves_recovers_and_discards_an_unsaved_draft() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
-        let mut character = Character::new("Borrador");
-        character.description = "Texto no guardado".to_string();
+        let character = Character::new("Borrador");
 
         repository.save_draft(&character).expect("guardar borrador");
         assert_eq!(

@@ -1,7 +1,9 @@
 # Supuestos de reglas
 
-- La creación ofrece 10 dados base, hasta 4 dados por cliché y un máximo
-  configurable de 2 Hooks.
+- El presupuesto base se define por separado en cada ficha y es obligatorio
+  al guardarla. Las fichas anteriores sin ese dato se leen con el valor
+  histórico de 10 dados. Se mantiene un máximo de 4 dados por cliché y un
+  máximo configurable de 2 Hooks.
 - Cada Hook con contenido suma un dado al presupuesto; una Tale no vacía suma
   un dado. Un Hook vacío no suma presupuesto.
 - Cada dado invertido compra 3 Lucky Shots. El campo de usos registra los ya

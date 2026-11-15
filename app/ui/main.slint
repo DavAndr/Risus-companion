@@ -1,5 +1,5 @@
 import { Translations } from "../translations/es-AR.slint";
-import { Button, LineEdit, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { Button, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 
 export struct CharacterCard {
     id: string,
@@ -34,8 +34,10 @@ component ClicheEditor inherits Rectangle {
     callback remove-requested(int);
 
     height: 280px;
-    background: #fffdf8;
+    background: #252b35;
     border-radius: 8px;
+    border-width: 1px;
+    border-color: #394657;
 
     VerticalLayout {
         padding: 8px;
@@ -110,7 +112,8 @@ export component MainWindow inherits Window {
     title: Translations.app-title;
     preferred-width: 360px;
     preferred-height: 720px;
-    background: #f5f1e8;
+    background: #1b1f26;
+    init => { Palette.color-scheme = ColorScheme.dark; }
 
     in-out property <int> screen: 0;
     in-out property <[CharacterCard]> characters: [];
@@ -118,11 +121,10 @@ export component MainWindow inherits Window {
     in-out property <[HookItem]> hooks: [];
     in-out property <[ValidationItem]> validation-issues: [];
     in-out property <string> character-name: "";
-    in-out property <string> character-description: "";
+    in-out property <string> character-budget: "";
     in-out property <string> character-tale: "";
     in-out property <string> search-query: "";
     in-out property <string> view-name: "";
-    in-out property <string> view-description: "";
     in-out property <string> view-tale: "";
     in-out property <string> view-lucky-shots: "";
     in-out property <int> view-lucky-shots-dice: 0;
@@ -152,6 +154,7 @@ export component MainWindow inherits Window {
     callback keep-editing();
     callback search-changed(string);
     callback draft-changed();
+    callback creation-budget-changed(string);
     callback cliche-name-changed(int, string);
     callback cliche-tools-changed(int, string);
     callback cliche-dice-changed(int, int);
@@ -171,14 +174,14 @@ export component MainWindow inherits Window {
         y: 8px;
         width: parent.width - 16px;
         height: 64px;
-        background: #f5d6d2;
+        background: #48282b;
         border-radius: 8px;
 
         HorizontalLayout {
             padding: 8px;
             Text {
                 text: Translations.error-title + ": " + root.error-message;
-                color: #84251b;
+                color: #ffb4ab;
                 vertical-alignment: center;
             }
             Button {
@@ -195,7 +198,7 @@ export component MainWindow inherits Window {
         y: 8px;
         width: parent.width - 16px;
         height: 56px;
-        background: #dcebdc;
+        background: #243a32;
         border-radius: 8px;
         Text {
             x: 12px;
@@ -203,7 +206,7 @@ export component MainWindow inherits Window {
             width: parent.width - 24px;
             height: 40px;
             text: Translations.draft-recovered;
-            color: #315d3b;
+            color: #a6ddb5;
             vertical-alignment: center;
         }
     }
@@ -218,7 +221,7 @@ export component MainWindow inherits Window {
         Text {
             text: Translations.character-list-title;
             font-size: 24px;
-            color: #25211b;
+            color: #f4f7fb;
         }
         Text { text: Translations.search-label; }
         LineEdit {
@@ -229,6 +232,7 @@ export component MainWindow inherits Window {
         Button {
             text: Translations.new-character;
             height: 52px;
+            primary: true;
             clicked => root.create-character();
         }
         Button {
@@ -239,7 +243,7 @@ export component MainWindow inherits Window {
 
         if root.characters.length == 0 : Text {
             text: Translations.empty-list;
-            color: #675e52;
+            color: #aeb9c7;
             horizontal-alignment: center;
         }
 
@@ -247,8 +251,10 @@ export component MainWindow inherits Window {
             height: parent.height - 180px;
             for character in root.characters : Rectangle {
                 height: 132px;
-                background: #fffdf8;
+                background: #252b35;
                 border-radius: 8px;
+                border-width: 1px;
+                border-color: #394657;
 
                 VerticalLayout {
                     padding: 8px;
@@ -257,11 +263,11 @@ export component MainWindow inherits Window {
                         Text {
                             text: character.name;
                             font-size: 18px;
-                            color: #25211b;
+                            color: #f4f7fb;
                         }
                         Text {
                             text: character.cliche-count + " " + Translations.cliche-count-label;
-                            color: #675e52;
+                            color: #aeb9c7;
                         }
                     }
                     HorizontalLayout {
@@ -307,15 +313,36 @@ export component MainWindow inherits Window {
                     height: 48px;
                     edited => root.draft-changed();
                 }
-                Text { text: Translations.description-label; }
+                Text { text: Translations.tale-label; font-size: 20px; }
                 TextEdit {
-                    text <=> root.character-description;
-                    height: 72px;
+                    text <=> root.character-tale;
+                    height: 100px;
                     edited => root.draft-changed();
                 }
-                Text { text: Translations.primary-cliche-note; color: #675e52; }
-                Text { text: Translations.cliches-title; font-size: 20px; }
 
+                Text { text: Translations.hooks-title; font-size: 20px; color: #83b9ff; }
+                for hook[index] in root.hooks : HorizontalLayout {
+                    height: 48px;
+                    LineEdit {
+                        text: hook.value;
+                        height: 48px;
+                        edited => root.hook-changed(index, self.text);
+                    }
+                    Button {
+                        text: Translations.remove;
+                        width: 80px;
+                        height: 48px;
+                        clicked => root.remove-hook(index);
+                    }
+                }
+                Button {
+                    text: Translations.add-hook;
+                    height: 52px;
+                    primary: true;
+                    clicked => root.add-hook();
+                }
+
+                Text { text: Translations.cliches-title; font-size: 20px; color: #83b9ff; }
                 for cliche[index] in root.cliches : ClicheEditor {
                     item: cliche;
                     item-index: index;
@@ -326,14 +353,14 @@ export component MainWindow inherits Window {
                     move-requested(index, offset) => root.move-cliche(index, offset);
                     remove-requested(index) => root.remove-cliche(index);
                 }
-
                 Button {
                     text: Translations.add-cliche;
                     height: 52px;
+                    primary: true;
                     clicked => root.add-cliche();
                 }
 
-                Text { text: Translations.lucky-shots-label; font-size: 20px; }
+                Text { text: Translations.lucky-shots-label; font-size: 20px; color: #83b9ff; }
                 HorizontalLayout {
                     spacing: 8px;
                     Text {
@@ -354,57 +381,37 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                Text { text: Translations.hooks-title; font-size: 20px; }
-                for hook[index] in root.hooks : HorizontalLayout {
+                Text { text: Translations.creation-budget-label; }
+                LineEdit {
+                    text <=> root.character-budget;
+                    input-type: InputType.number;
                     height: 48px;
-                    LineEdit {
-                        text: hook.value;
-                        height: 48px;
-                        edited => root.hook-changed(index, self.text);
-                    }
-                    Button {
-                        text: Translations.remove;
-                        width: 80px;
-                        height: 48px;
-                        clicked => root.remove-hook(index);
-                    }
+                    edited => root.creation-budget-changed(self.text);
                 }
-                Button {
-                    text: Translations.add-hook;
-                    height: 52px;
-                    clicked => root.add-hook();
-                }
-
-                Text { text: Translations.tale-label; font-size: 20px; }
-                TextEdit {
-                    text <=> root.character-tale;
-                    height: 100px;
-                    edited => root.draft-changed();
-                }
-
                 Text {
                     text: Translations.budget-label + ": " + root.budget-spent + " / " + root.budget-total;
-                    color: root.budget-exceeded ? #a83226 : #315d3b;
+                    color: root.budget-exceeded ? #ff8a80 : #83b9ff;
                     font-size: 18px;
                 }
                 Rectangle {
                     width: root.width - 32px;
                     height: 12px;
-                    background: #d7d0c4;
+                    background: #39424f;
                     border-radius: 6px;
                     Rectangle {
                         height: parent.height;
                         width: root.budget-total > 0
                             ? parent.width * min(root.budget-spent, root.budget-total) / root.budget-total
                             : 0px;
-                        background: root.budget-exceeded ? #a83226 : #58835b;
+                        background: root.budget-exceeded ? #ef5350 : #4c9aff;
                         border-radius: 6px;
                     }
                 }
-                Text { text: Translations.validation-title; font-size: 20px; }
+
+                Text { text: Translations.validation-title; font-size: 20px; color: #83b9ff; }
                 for issue in root.validation-issues : Text {
                     text: Translations.validation-message(issue.code);
-                    color: issue.is-error ? #a83226 : #805d19;
+                    color: issue.is-error ? #ff8a80 : #ffd166;
                     wrap: word-wrap;
                 }
             }
@@ -420,6 +427,7 @@ export component MainWindow inherits Window {
             Button {
                 text: Translations.save-character;
                 height: 52px;
+                primary: true;
                 clicked => root.save-character();
             }
         }
@@ -432,17 +440,12 @@ export component MainWindow inherits Window {
         height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
         spacing: 8px;
 
-        Text { text: root.view-name; font-size: 26px; color: #25211b; }
+        Text { text: root.view-name; font-size: 26px; color: #f4f7fb; }
         ScrollView {
             height: parent.height - 128px;
             VerticalLayout {
                 spacing: 8px;
-                Text {
-                    text: root.view-description == "" ? Translations.no-description : root.view-description;
-                    wrap: word-wrap;
-                }
-                Text { text: Translations.view-cliches-title; font-size: 20px; }
-                Text { text: Translations.primary-cliche-note; color: #675e52; }
+                Text { text: Translations.view-cliches-title; font-size: 20px; color: #83b9ff; }
                 for cliche in root.cliches : VerticalLayout {
                     Text {
                         text: cliche.name + " " + (cliche.double-pump ? "[" + cliche.dice + "]" : "(" + cliche.dice + ")");
@@ -453,10 +456,10 @@ export component MainWindow inherits Window {
                 Text {
                     text: Translations.lucky-shots-label + ": " + root.view-lucky-shots-dice + " " + Translations.purchased-label + ", " + root.view-lucky-shots-used + " / " + root.view-lucky-shots-total + " " + Translations.uses-unit;
                 }
-                Text { text: Translations.view-hooks-title; font-size: 20px; }
+                Text { text: Translations.view-hooks-title; font-size: 20px; color: #83b9ff; }
                 if root.hooks.length == 0 : Text { text: Translations.no-hooks; }
                 for hook in root.hooks : Text { text: hook.value; }
-                Text { text: Translations.view-tale-title; font-size: 20px; }
+                Text { text: Translations.view-tale-title; font-size: 20px; color: #83b9ff; }
                 Text { text: root.view-tale == "" ? Translations.no-tale : root.view-tale; wrap: word-wrap; }
             }
         }
@@ -512,8 +515,10 @@ export component MainWindow inherits Window {
         y: parent.height / 3;
         width: parent.width - 32px;
         height: 180px;
-        background: #fffdf8;
+        background: #252b35;
         border-radius: 12px;
+        border-width: 1px;
+        border-color: #4c9aff;
 
         VerticalLayout {
             padding: 16px;
@@ -540,8 +545,10 @@ export component MainWindow inherits Window {
         y: parent.height / 3;
         width: parent.width - 32px;
         height: 180px;
-        background: #fffdf8;
+        background: #252b35;
         border-radius: 12px;
+        border-width: 1px;
+        border-color: #4c9aff;
 
         VerticalLayout {
             padding: 16px;
@@ -562,6 +569,7 @@ export component MainWindow inherits Window {
                 Button {
                     text: Translations.save-character;
                     height: 52px;
+                    primary: true;
                     clicked => root.save-character();
                 }
             }

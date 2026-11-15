@@ -23,6 +23,7 @@ pub enum ValidationCode {
     TooManyHooks,
     BudgetExceeded,
     UnspentBudget,
+    MissingCreationBudget,
     DuplicateCliche,
     LuckyShotsUsageExceeded,
     UnsupportedSchemaVersion,
@@ -40,6 +41,7 @@ impl ValidationCode {
             Self::TooManyHooks => "too-many-hooks",
             Self::BudgetExceeded => "budget-exceeded",
             Self::UnspentBudget => "unspent-budget",
+            Self::MissingCreationBudget => "missing-creation-budget",
             Self::DuplicateCliche => "duplicate-cliche",
             Self::LuckyShotsUsageExceeded => "lucky-shots-usage-exceeded",
             Self::UnsupportedSchemaVersion => "unsupported-schema-version",
@@ -117,7 +119,11 @@ pub fn validate_character(
         report(Severity::Error, ValidationCode::LuckyShotsUsageExceeded);
     }
 
-    let budget = character.budget(settings);
+    if character.creation_budget.is_none() {
+        report(Severity::Error, ValidationCode::MissingCreationBudget);
+    }
+
+    let budget = character.budget();
     if budget.is_exceeded() {
         report(Severity::Error, ValidationCode::BudgetExceeded);
     } else if budget.remaining() > 0 {
@@ -149,6 +155,7 @@ mod tests {
             tools: String::new(),
         })
         .collect();
+        character.creation_budget = Some(10);
         character
     }
 
@@ -208,7 +215,7 @@ mod tests {
             tools: String::new(),
         });
 
-        let budget = character.budget(&CreationSettings::default());
+        let budget = character.budget();
         assert_eq!(budget.spent, 10);
         assert!(
             validate_character(&character, &CreationSettings::default())
@@ -230,6 +237,18 @@ mod tests {
         assert!(has_issue(
             &issues,
             ValidationCode::NoCliches,
+            Severity::Error
+        ));
+    }
+
+    #[test]
+    fn missing_creation_budget_is_reported() {
+        let character = Character::new("Aventurero");
+        let issues = validate_character(&character, &CreationSettings::default());
+
+        assert!(has_issue(
+            &issues,
+            ValidationCode::MissingCreationBudget,
             Severity::Error
         ));
     }

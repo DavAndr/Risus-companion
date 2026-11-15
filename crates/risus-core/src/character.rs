@@ -78,7 +78,8 @@ pub struct Character {
     pub id: CharacterId,
     pub schema_version: u32,
     pub name: String,
-    pub description: String,
+    #[serde(default = "legacy_creation_budget")]
+    pub creation_budget: Option<u16>,
     pub cliches: Vec<Cliche>,
     pub hooks: Vec<String>,
     pub tale: Option<String>,
@@ -92,7 +93,7 @@ impl Character {
             id: CharacterId::new(),
             schema_version: CHARACTER_SCHEMA_VERSION,
             name: name.into(),
-            description: String::new(),
+            creation_budget: None,
             cliches: Vec::new(),
             hooks: Vec::new(),
             tale: None,
@@ -113,7 +114,7 @@ impl Character {
         duplicate
     }
 
-    pub fn budget(&self, settings: &CreationSettings) -> RuleBudget {
+    pub fn budget(&self) -> RuleBudget {
         let hooks_bonus = self
             .hooks
             .iter()
@@ -125,7 +126,9 @@ impl Character {
                 .as_deref()
                 .is_some_and(|tale| !tale.trim().is_empty()),
         );
-        let total = u32::from(settings.base_dice)
+        let total = self
+            .creation_budget
+            .map_or(0, u32::from)
             .saturating_add(hooks_bonus)
             .saturating_add(tale_bonus);
         let cliche_cost = self.cliches.iter().fold(0_u32, |spent, cliche| {
@@ -137,9 +140,12 @@ impl Character {
     }
 }
 
+fn legacy_creation_budget() -> Option<u16> {
+    Some(10)
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CreationSettings {
-    pub base_dice: u16,
     pub max_cliche_dice: u8,
     pub max_hooks: u16,
     pub gm_mode: bool,
@@ -148,7 +154,6 @@ pub struct CreationSettings {
 impl Default for CreationSettings {
     fn default() -> Self {
         Self {
-            base_dice: 10,
             max_cliche_dice: 4,
             max_hooks: 2,
             gm_mode: false,
@@ -174,7 +179,7 @@ impl RuleBudget {
 
 #[cfg(test)]
 mod tests {
-    use super::{Character, Cliche, CreationSettings};
+    use super::{Character, Cliche};
 
     #[test]
     fn lucky_shots_convert_each_purchase_die_into_three_uses() {
@@ -182,7 +187,7 @@ mod tests {
         character.lucky_shots_dice = 2;
 
         assert_eq!(character.lucky_shots_total(), 6);
-        assert_eq!(character.budget(&CreationSettings::default()).spent, 2);
+        assert_eq!(character.budget().spent, 2);
     }
 
     #[test]
@@ -209,8 +214,34 @@ mod tests {
         let mut character = Character::new("Aventurero");
         character.hooks.push("Deuda".to_string());
         character.tale = Some("Una biografía".to_string());
+        character.creation_budget = Some(10);
 
-        assert_eq!(character.budget(&CreationSettings::default()).total, 12);
+        assert_eq!(character.budget().total, 12);
+    }
+
+    #[test]
+    fn new_characters_start_without_a_creation_budget() {
+        let character = Character::new("Aventurero");
+
+        assert_eq!(character.creation_budget, None);
+        assert_eq!(character.budget().total, 0);
+    }
+
+    #[test]
+    fn character_creation_budget_is_used_as_the_budget_base() {
+        let mut character = Character::new("Aventurero");
+        character.creation_budget = Some(14);
+
+        assert_eq!(character.budget().total, 14);
+    }
+
+    #[test]
+    fn old_character_json_keeps_the_legacy_ten_dice_budget() {
+        let json = r#"{"id":"00000000-0000-0000-0000-000000000001","schema_version":1,"name":"Aventurero","description":"Descripción anterior","cliches":[],"hooks":[],"tale":null,"lucky_shots_dice":0,"lucky_shots_used":0}"#;
+        let character: Character = serde_json::from_str(json).expect("ficha anterior válida");
+
+        assert_eq!(character.creation_budget, Some(10));
+        assert_eq!(character.budget().total, 10);
     }
 
     #[test]

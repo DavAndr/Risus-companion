@@ -15,7 +15,6 @@ export global Translations {
     out property <string> save-character: "Guardar ficha";
     out property <string> cancel-editing: "Cancelar";
     out property <string> name-label: "Nombre";
-    out property <string> description-label: "Descripción";
     out property <string> cliches-title: "Clichés";
     out property <string> add-cliche: "Agregar cliché";
     out property <string> cliche-name: "Nombre del cliché";
@@ -33,6 +32,7 @@ export global Translations {
     out property <string> tale-label: "Tale (biografía)";
     out property <string> lucky-shots-label: "Lucky Shots";
     out property <string> budget-label: "Presupuesto (gastado / total)";
+    out property <string> creation-budget-label: "Presupuesto base de creación (dados; definilo para esta ficha)";
     out property <string> validation-title: "Revisá la ficha";
     out property <string> delete-confirm-title: "¿Eliminar esta ficha?";
     out property <string> delete-confirm-detail: "Esta acción no se puede deshacer.";
@@ -42,12 +42,10 @@ export global Translations {
     out property <string> unsaved-detail: "¿Querés guardarlos antes de salir?";
     out property <string> discard-changes: "Descartar cambios";
     out property <string> keep-editing: "Seguir editando";
-    out property <string> view-cliches-title: "Cómo se define";
+    out property <string> view-cliches-title: "Clichés";
     out property <string> view-hooks-title: "Hooks";
     out property <string> view-tale-title: "Tale";
-    out property <string> no-description: "Sin descripción.";
     out property <string> no-cliches: "Sin clichés";
-    out property <string> primary-cliche-note: "El primer cliché es el Primario.";
     out property <string> cliche-count-label: "clichés";
     out property <string> lucky-shots-help: "Cada dado comprado da 3 usos.";
     out property <string> no-hooks: "Sin Hooks.";
@@ -69,6 +67,7 @@ export global Translations {
         if code == "too-many-hooks" { return "Se supera la cantidad máxima de Hooks."; }
         if code == "budget-exceeded" { return "El gasto supera el presupuesto disponible."; }
         if code == "unspent-budget" { return "Quedaron dados del presupuesto sin gastar."; }
+        if code == "missing-creation-budget" { return "Definí el presupuesto base de creación para esta ficha."; }
         if code == "duplicate-cliche" { return "Hay nombres de clichés repetidos."; }
         if code == "lucky-shots-usage-exceeded" { return "Los usos de Lucky Shots superan los comprados."; }
         if code == "unsupported-schema-version" { return "La ficha usa una versión de datos no compatible."; }

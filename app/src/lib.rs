@@ -221,6 +221,21 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
     {
         let weak = window.as_weak();
         let state = Rc::clone(state);
+        window.on_creation_budget_changed(move |value| {
+            if let Some(window) = weak.upgrade() {
+                let numeric_value = filter_ascii_digits(value.as_str());
+                window.set_character_budget(numeric_value.clone().into());
+                if update_creation_budget(&window, &state, &numeric_value) {
+                    refresh_editor_feedback(&window, &state);
+                    persist_current_draft(&window, &state);
+                }
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
         window.on_cliche_name_changed(move |index, name| {
             if let Some(window) = weak.upgrade() {
                 update_cliche(&window, &state, index, |cliche| {
@@ -433,7 +448,12 @@ fn open_editor(
         app_state.dirty = false;
     }
     window.set_character_name(character.name.into());
-    window.set_character_description(character.description.into());
+    window.set_character_budget(
+        character
+            .creation_budget
+            .map_or_else(String::new, |budget| budget.to_string())
+            .into(),
+    );
     window.set_character_tale(character.tale.unwrap_or_default().into());
     window.set_lucky_shots_dice(i32::from(character.lucky_shots_dice));
     window.set_screen(1);
@@ -464,7 +484,6 @@ fn open_character_view(window: &MainWindow, state: &Rc<std::cell::RefCell<AppSta
     window.set_selected_character_id(character.id.to_string().into());
     window.set_view_lucky_shots_total(to_slint_int(character.lucky_shots_total()));
     window.set_view_name(character.name.into());
-    window.set_view_description(character.description.into());
     window.set_view_tale(character.tale.as_deref().unwrap_or_default().into());
     window.set_view_lucky_shots_dice(i32::from(character.lucky_shots_dice));
     window.set_view_lucky_shots_used(to_slint_int(character.lucky_shots_used));
@@ -520,6 +539,9 @@ fn delete_character(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>
 
 fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     update_draft_from_fields(window, state);
+    if !update_creation_budget(window, state, window.get_character_budget().as_str()) {
+        return;
+    }
     let Some(character) = state.borrow().draft.clone() else {
         set_error(window, "No hay una ficha en edición para guardar.");
         return;
@@ -594,7 +616,6 @@ fn update_draft_from_fields(window: &MainWindow, state: &Rc<std::cell::RefCell<A
     let mut state = state.borrow_mut();
     if let Some(draft) = state.draft.as_mut() {
         draft.name = window.get_character_name().to_string();
-        draft.description = window.get_character_description().to_string();
         let tale = window.get_character_tale().to_string();
         draft.tale = (!tale.trim().is_empty()).then_some(tale);
         let lucky_shots_dice = window.get_lucky_shots_dice();
@@ -605,6 +626,39 @@ fn update_draft_from_fields(window: &MainWindow, state: &Rc<std::cell::RefCell<A
         }
         state.dirty = true;
     }
+}
+
+fn update_creation_budget(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    value: &str,
+) -> bool {
+    const INVALID_BUDGET_MESSAGE: &str =
+        "El presupuesto debe ser un número entero entre 0 y 65535.";
+    let value = value.trim();
+    let budget = if value.is_empty() {
+        None
+    } else {
+        match value.parse::<u16>() {
+            Ok(budget) => Some(budget),
+            Err(_) => {
+                set_error(window, INVALID_BUDGET_MESSAGE);
+                return false;
+            }
+        }
+    };
+
+    let mut app_state = state.borrow_mut();
+    let Some(draft) = app_state.draft.as_mut() else {
+        set_error(window, "No hay una ficha en edición.");
+        return false;
+    };
+    draft.creation_budget = budget;
+    app_state.dirty = true;
+    if window.get_error_message() == INVALID_BUDGET_MESSAGE {
+        window.set_error_message("".into());
+    }
+    true
 }
 
 fn update_cliche(
@@ -779,7 +833,7 @@ fn refresh_editor_feedback(window: &MainWindow, state: &Rc<std::cell::RefCell<Ap
         return;
     };
     let settings = CreationSettings::default();
-    let budget = character.budget(&settings);
+    let budget = character.budget();
     window.set_budget_spent(to_slint_int(budget.spent));
     window.set_budget_total(to_slint_int(budget.total));
     window.set_budget_exceeded(budget.is_exceeded());
@@ -805,7 +859,6 @@ fn refresh_character_list(window: &MainWindow, characters: &[Character]) {
         .filter(|character| {
             query.is_empty()
                 || character.name.to_lowercase().contains(&query)
-                || character.description.to_lowercase().contains(&query)
                 || character
                     .cliches
                     .iter()
@@ -875,6 +928,10 @@ fn to_slint_int(value: u32) -> i32 {
     value.min(i32::MAX as u32) as i32
 }
 
+fn filter_ascii_digits(value: &str) -> String {
+    value.chars().filter(char::is_ascii_digit).collect()
+}
+
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
@@ -894,11 +951,18 @@ pub fn android_main(app: slint::android::AndroidApp) {
 
 #[cfg(test)]
 mod tests {
-    use super::to_slint_int;
+    use super::{filter_ascii_digits, to_slint_int};
 
     #[test]
     fn budget_values_saturate_at_the_ui_integer_limit() {
         assert_eq!(to_slint_int(i32::MAX as u32), i32::MAX);
         assert_eq!(to_slint_int(u32::MAX), i32::MAX);
+    }
+
+    #[test]
+    fn creation_budget_input_keeps_only_ascii_digits() {
+        assert_eq!(filter_ascii_digits("12 dados 3"), "123");
+        assert_eq!(filter_ascii_digits("4.5"), "45");
+        assert_eq!(filter_ascii_digits(""), "");
     }
 }
