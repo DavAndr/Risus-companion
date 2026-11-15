@@ -70,3 +70,11 @@ adb install -r "<ruta al APK generado por cargo-apk>"
 El backend Android de Slint usa `android-activity`; la entrada nativa es
 `android_main`. Para el detalle del backend y las variables de entorno, consultá
 la [documentación de Slint para Android](https://docs.slint.dev/latest/docs/rust/slint/android/).
+
+## Herramientas de juego
+
+Desde la ficha de un personaje se accede al tirador de dados, a los contadores
+temporales de combate y al uso de Lucky Shots. La configuración permite cambiar
+el presupuesto inicial de fichas nuevas, los topes de creación, el modo GM y el
+tema. Las interpretaciones adoptadas para estas reglas están en
+[docs/REGLAS-FASE2.md](docs/REGLAS-FASE2.md).

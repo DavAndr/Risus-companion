@@ -56,6 +56,48 @@ export global Translations {
     out property <string> error-title: "No se pudo completar la operación";
     out property <string> dismiss-error: "Cerrar";
     out property <string> draft-recovered: "Se recuperó el borrador que quedó sin guardar.";
+    out property <string> settings-title: "Configuración";
+    out property <string> settings-base-dice: "Dados base de creación (para fichas nuevas)";
+    out property <string> settings-max-cliche: "Tope de dados por cliché al crear (1–6)";
+    out property <string> settings-max-hooks: "Máximo de Hooks";
+    out property <string> gm-mode-on: "Modo GM: activado";
+    out property <string> gm-mode-off: "Modo GM: desactivado";
+    out property <string> theme-dark: "Tema: oscuro";
+    out property <string> theme-light: "Tema: claro";
+    out property <string> save-settings: "Guardar configuración";
+    out property <string> game-tools-title: "Herramientas de juego";
+    out property <string> start-combat: "Iniciar combate";
+    out property <string> combat-active: "Combate en curso";
+    out property <string> end-combat: "Terminar combate";
+    out property <string> general-roll-title: "Tirador de dados";
+    out property <string> target-label: "Número objetivo";
+    out property <string> target-easy: "5 · Pan comido";
+    out property <string> target-professional: "10 · Desafío profesional";
+    out property <string> target-heroic: "15 · Heroico";
+    out property <string> target-master: "20 · Maestro";
+    out property <string> target-superhuman: "30 · Sobrehumano";
+    out property <string> roll: "Tirar";
+    out property <string> roll-dice: "Resultados";
+    out property <string> roll-total: "Total";
+    out property <string> roll-success: "Éxito";
+    out property <string> roll-failure: "No alcanza";
+    out property <string> cliche-roll-title: "Tirada de cliché";
+    out property <string> select-cliche-hint: "Elegí un cliché de la lista.";
+    out property <string> selected-cliche: "Cliché elegido";
+    out property <string> pump-dice: "Pump";
+    out property <string> lucky-shot-enabled: "Usar Lucky Shot: sí";
+    out property <string> lucky-shot-disabled: "Usar Lucky Shot: no";
+    out property <string> lucky-shots-reset: "Usos de Lucky Shots reiniciados para esta sesión.";
+    out property <string> roll-cliche: "Tirar con este cliché";
+    out property <string> combat-cliches-title: "Dados durante el combate";
+    out property <string> current-dice: "Dados";
+    out property <string> character-defeated: "Derrotado";
+    out property <string> select-cliche: "Elegir";
+    out property <string> lose-one: "Pierde 1";
+    out property <string> lose-three: "Pierde 3";
+    out property <string> pump-loss: "Dados perdidos por pump";
+    out property <string> reset-lucky-shots: "Nueva sesión: reiniciar Lucky Shots";
+    out property <string> back-to-character: "Volver a la ficha";
 
     public pure function validation-message(code: string) -> string {
         if code == "empty-name" { return "El nombre del personaje no puede quedar vacío."; }

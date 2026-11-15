@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use risus_core::{CHARACTER_SCHEMA_VERSION, Character, CharacterId};
+use risus_core::{AppSettings, CHARACTER_SCHEMA_VERSION, Character, CharacterId};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -23,9 +23,14 @@ pub trait DraftRepository {
     fn delete_draft(&self, id: CharacterId) -> Result<bool, StoreError>;
 }
 
-pub trait CharacterStorage: CharacterRepository + DraftRepository {}
+pub trait SettingsRepository {
+    fn load_settings(&self) -> Result<AppSettings, StoreError>;
+    fn save_settings(&self, settings: &AppSettings) -> Result<(), StoreError>;
+}
 
-impl<T: CharacterRepository + DraftRepository> CharacterStorage for T {}
+pub trait CharacterStorage: CharacterRepository + DraftRepository + SettingsRepository {}
+
+impl<T: CharacterRepository + DraftRepository + SettingsRepository> CharacterStorage for T {}
 
 #[derive(Debug)]
 pub struct JsonCharacterRepository {
@@ -52,6 +57,10 @@ impl JsonCharacterRepository {
 
     fn draft_path(&self) -> PathBuf {
         self.app_data_dir.join("drafts").join("current.json")
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.app_data_dir.join("settings.json")
     }
 
     fn read_character(&self, path: &Path) -> Result<Character, StoreError> {
@@ -132,6 +141,58 @@ impl DraftRepository for JsonCharacterRepository {
                 path,
                 source,
             })
+    }
+}
+
+impl SettingsRepository for JsonCharacterRepository {
+    fn load_settings(&self) -> Result<AppSettings, StoreError> {
+        let path = self.settings_path();
+        let contents = match fs::read(&path) {
+            Ok(contents) => contents,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(AppSettings::default());
+            }
+            Err(source) => {
+                return Err(StoreError::Io {
+                    operation: "leer",
+                    path,
+                    source,
+                });
+            }
+        };
+        let settings: AppSettings =
+            serde_json::from_slice(&contents).map_err(|source| StoreError::InvalidSettings {
+                path: path.clone(),
+                source,
+            })?;
+        if !settings.is_valid() {
+            return Err(StoreError::InvalidSettingsValues {
+                path,
+                max_cliche_dice: settings.max_cliche_dice,
+            });
+        }
+        Ok(settings)
+    }
+
+    fn save_settings(&self, settings: &AppSettings) -> Result<(), StoreError> {
+        let path = self.settings_path();
+        if !settings.is_valid() {
+            return Err(StoreError::InvalidSettingsValues {
+                path,
+                max_cliche_dice: settings.max_cliche_dice,
+            });
+        }
+        fs::create_dir_all(&self.app_data_dir).map_err(|source| StoreError::Io {
+            operation: "crear",
+            path: self.app_data_dir.clone(),
+            source,
+        })?;
+        let contents =
+            serde_json::to_vec_pretty(settings).map_err(|source| StoreError::Serialization {
+                path: path.clone(),
+                source,
+            })?;
+        write_atomic(&path, &contents)
     }
 }
 
@@ -274,6 +335,14 @@ pub enum StoreError {
         #[source]
         source: serde_json::Error,
     },
+    #[error("El archivo de configuración {path} no contiene un JSON válido: {source}")]
+    InvalidSettings {
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("La configuración {path} tiene un tope por cliché inválido: {max_cliche_dice}")]
+    InvalidSettingsValues { path: PathBuf, max_cliche_dice: u8 },
     #[error("No se pudo serializar el personaje para {path}: {source}")]
     Serialization {
         path: PathBuf,
@@ -303,10 +372,76 @@ pub enum StoreError {
 mod tests {
     use std::{fs, path::Path};
 
-    use risus_core::{CHARACTER_SCHEMA_VERSION, Character, CharacterId};
+    use risus_core::{AppSettings, CHARACTER_SCHEMA_VERSION, Character, CharacterId};
     use tempfile::tempdir;
 
-    use super::{CharacterRepository, DraftRepository, JsonCharacterRepository, StoreError};
+    use super::{
+        CharacterRepository, DraftRepository, JsonCharacterRepository, SettingsRepository,
+        StoreError,
+    };
+
+    #[test]
+    fn settings_default_and_round_trip() {
+        let directory = tempdir().expect("directorio temporal");
+        let repository = JsonCharacterRepository::new(directory.path());
+
+        assert_eq!(
+            repository.load_settings().expect("ajustes predeterminados"),
+            AppSettings::default()
+        );
+        let settings = AppSettings {
+            base_creation_dice: 12,
+            max_cliche_dice: 5,
+            max_hooks: 4,
+            gm_mode: true,
+            dark_theme: false,
+        };
+        repository
+            .save_settings(&settings)
+            .expect("guardar configuración");
+
+        assert_eq!(
+            repository.load_settings().expect("leer configuración"),
+            settings
+        );
+    }
+
+    #[test]
+    fn reports_invalid_settings_instead_of_silently_using_defaults() {
+        let directory = tempdir().expect("directorio temporal");
+        let repository = JsonCharacterRepository::new(directory.path());
+        fs::write(directory.path().join("settings.json"), "no es JSON")
+            .expect("escribir configuración inválida");
+
+        assert!(matches!(
+            repository.load_settings(),
+            Err(StoreError::InvalidSettings { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_settings_with_an_invalid_cliche_limit() {
+        let directory = tempdir().expect("directorio temporal");
+        let repository = JsonCharacterRepository::new(directory.path());
+        let settings = AppSettings {
+            max_cliche_dice: 0,
+            ..AppSettings::default()
+        };
+
+        assert!(matches!(
+            repository.save_settings(&settings),
+            Err(StoreError::InvalidSettingsValues { .. })
+        ));
+        fs::write(
+            directory.path().join("settings.json"),
+            r#"{"base_creation_dice":10,"max_cliche_dice":0,"max_hooks":2,"gm_mode":false,"dark_theme":true}"#,
+        )
+        .expect("escribir tope inválido");
+        assert!(matches!(
+            repository.load_settings(),
+            Err(StoreError::InvalidSettingsValues { .. })
+        ));
+    }
 
     #[test]
     fn saves_loads_lists_and_deletes_characters() {

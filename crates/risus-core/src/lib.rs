@@ -1,11 +1,18 @@
 #![forbid(unsafe_code)]
 
 mod character;
+mod game;
+mod settings;
 mod validation;
 
 pub use character::{
     CHARACTER_SCHEMA_VERSION, Character, CharacterId, Cliche, CreationSettings, RuleBudget,
 };
+pub use game::{
+    GameError, RollOutcome, combat_dice_lost, evaluate_roll, pump_dice_lost, pumped_dice_count,
+    roll_d6,
+};
+pub use settings::AppSettings;
 pub use validation::{Severity, ValidationCode, ValidationIssue, validate_character};
 
 pub fn cliche_advances(current_dice: u8, results: &[u8]) -> bool {

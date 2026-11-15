@@ -1,7 +1,10 @@
 use std::{error::Error, path::Path, rc::Rc};
 
 use directories::ProjectDirs;
-use risus_core::{Character, CharacterId, Cliche, CreationSettings, Severity, validate_character};
+use risus_core::{
+    AppSettings, Character, CharacterId, Cliche, Severity, combat_dice_lost, pump_dice_lost,
+    pumped_dice_count, roll_d6, validate_character,
+};
 use risus_store::{CharacterStorage, JsonCharacterRepository};
 use slint::{ModelRc, VecModel};
 
@@ -13,6 +16,11 @@ struct AppState {
     selected_id: Option<CharacterId>,
     draft: Option<Character>,
     dirty: bool,
+    settings: AppSettings,
+    game_character_id: Option<CharacterId>,
+    game_base_dice: Vec<u8>,
+    game_dice: Vec<u8>,
+    combat_active: bool,
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -26,13 +34,20 @@ fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
         Rc::new(JsonCharacterRepository::new(data_dir.as_ref()));
     let characters = repository.list()?;
     let recovered_draft = repository.load_draft()?;
+    let settings = repository.load_settings()?;
     let window = MainWindow::new()?;
+    window.set_dark_theme(settings.dark_theme);
     let state = Rc::new(std::cell::RefCell::new(AppState {
         repository,
         characters,
         selected_id: None,
         draft: recovered_draft.clone(),
         dirty: recovered_draft.is_some(),
+        settings,
+        game_character_id: None,
+        game_base_dice: Vec::new(),
+        game_dice: Vec::new(),
+        combat_active: false,
     }));
 
     refresh_character_list(&window, &state.borrow().characters);
@@ -64,6 +79,7 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         window.on_create_character(move || {
             if let Some(window) = weak.upgrade() {
                 let mut character = Character::new("");
+                character.creation_budget = Some(state.borrow().settings.base_creation_dice);
                 character.cliches.push(Cliche::new(""));
                 open_editor(&window, &state, character);
             }
@@ -398,6 +414,134 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
 
     {
         let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_open_settings(move || {
+            if let Some(window) = weak.upgrade() {
+                open_settings(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_save_settings(move || {
+            if let Some(window) = weak.upgrade() {
+                save_settings(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        window.on_back_to_main(move || {
+            if let Some(window) = weak.upgrade() {
+                window.set_screen(0);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_open_game_tools(move || {
+            if let Some(window) = weak.upgrade() {
+                open_game_tools(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_start_combat(move || {
+            if let Some(window) = weak.upgrade() {
+                start_combat(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_end_combat(move || {
+            if let Some(window) = weak.upgrade() {
+                end_combat(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_lose_game_cliche(move |index, inappropriate| {
+            if let Some(window) = weak.upgrade() {
+                lose_game_cliche(&window, &state, index, inappropriate);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_select_game_cliche(move |index| {
+            if let Some(window) = weak.upgrade() {
+                let Ok(index) = usize::try_from(index) else {
+                    set_error(&window, "El índice del cliché no es válido.");
+                    return;
+                };
+                let Some(cliche) = selected_character(&state)
+                    .and_then(|character| character.cliches.get(index).cloned())
+                else {
+                    set_error(&window, "No se encontró el cliché elegido.");
+                    return;
+                };
+                window.set_selected_game_cliche(index as i32);
+                window.set_selected_game_cliche_name(cliche.display_name().into());
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        window.on_roll_general_dice(move || {
+            if let Some(window) = weak.upgrade() {
+                roll_general_dice(&window);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_roll_selected_cliche(move || {
+            if let Some(window) = weak.upgrade() {
+                roll_selected_cliche(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        window.on_toggle_lucky_shot(move || {
+            if let Some(window) = weak.upgrade() {
+                window.set_use_lucky_shot(!window.get_use_lucky_shot());
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_reset_lucky_shots(move || {
+            if let Some(window) = weak.upgrade() {
+                reset_lucky_shots(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
         window.on_dismiss_error(move || {
             if let Some(window) = weak.upgrade() {
                 window.set_error_message("".into());
@@ -412,6 +556,14 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
             let Some(window) = weak.upgrade() else {
                 return slint::CloseRequestResponse::HideWindow;
             };
+            if window.get_screen() == 5 {
+                window.set_screen(2);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            if window.get_screen() == 4 {
+                window.set_screen(0);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
             if window.get_screen() == 1 {
                 if state.borrow().dirty {
                     window.set_show_unsaved_confirmation(true);
@@ -435,6 +587,388 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
             slint::CloseRequestResponse::HideWindow
         });
     }
+}
+
+fn open_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let settings = state.borrow().settings;
+    window.set_error_message("".into());
+    window.set_settings_base_dice(settings.base_creation_dice.to_string().into());
+    window.set_settings_max_cliche_dice(settings.max_cliche_dice.to_string().into());
+    window.set_settings_max_hooks(settings.max_hooks.to_string().into());
+    window.set_settings_gm_mode(settings.gm_mode);
+    window.set_settings_dark_theme(settings.dark_theme);
+    window.set_screen(4);
+}
+
+fn save_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let settings = AppSettings {
+        base_creation_dice: match window.get_settings_base_dice().trim().parse::<u16>() {
+            Ok(value) => value,
+            Err(_) => {
+                set_error(
+                    window,
+                    "El presupuesto base debe ser un entero entre 0 y 65535.",
+                );
+                return;
+            }
+        },
+        max_cliche_dice: match window.get_settings_max_cliche_dice().trim().parse::<u8>() {
+            Ok(value @ 1..=6) => value,
+            _ => {
+                set_error(window, "El tope por cliché debe estar entre 1 y 6.");
+                return;
+            }
+        },
+        max_hooks: match window.get_settings_max_hooks().trim().parse::<u16>() {
+            Ok(value) => value,
+            Err(_) => {
+                set_error(
+                    window,
+                    "El máximo de Hooks debe ser un entero entre 0 y 65535.",
+                );
+                return;
+            }
+        },
+        gm_mode: window.get_settings_gm_mode(),
+        dark_theme: window.get_settings_dark_theme(),
+    };
+
+    let repository = Rc::clone(&state.borrow().repository);
+    if let Err(error) = repository.save_settings(&settings) {
+        set_error(window, &error.to_string());
+        return;
+    }
+    state.borrow_mut().settings = settings;
+    window.set_dark_theme(settings.dark_theme);
+    window.set_error_message("".into());
+    window.set_screen(0);
+}
+
+fn open_game_tools(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let selected_id = state.borrow().selected_id;
+    let Some(character) = selected_id.and_then(|id| {
+        state
+            .borrow()
+            .characters
+            .iter()
+            .find(|character| character.id == id)
+            .cloned()
+    }) else {
+        set_error(window, "No se encontró la ficha seleccionada.");
+        return;
+    };
+
+    window.set_error_message("".into());
+    {
+        let mut state = state.borrow_mut();
+        let base_dice = character
+            .cliches
+            .iter()
+            .map(|cliche| cliche.dice)
+            .collect::<Vec<_>>();
+        if state.game_character_id != Some(character.id) || state.game_base_dice != base_dice {
+            state.game_character_id = Some(character.id);
+            state.game_base_dice = base_dice.clone();
+            state.game_dice = base_dice;
+            state.combat_active = false;
+        }
+    }
+    window.set_roll_dice_input("1".into());
+    window.set_roll_target_input("5".into());
+    window.set_pump_dice_input("0".into());
+    window.set_use_lucky_shot(false);
+    window.set_game_has_result(false);
+    window.set_lucky_shots_reset_notice(false);
+    window.set_selected_game_cliche(-1);
+    window.set_selected_game_cliche_name("".into());
+    refresh_game_cliches(window, state);
+    window.set_screen(5);
+}
+
+fn start_combat(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let character = selected_character(state);
+    let Some(character) = character else {
+        set_error(window, "No se encontró la ficha seleccionada.");
+        return;
+    };
+    {
+        let mut state = state.borrow_mut();
+        state.game_base_dice = character.cliches.iter().map(|cliche| cliche.dice).collect();
+        state.game_dice = state.game_base_dice.clone();
+        state.combat_active = true;
+    }
+    window.set_game_has_result(false);
+    refresh_game_cliches(window, state);
+}
+
+fn end_combat(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let Some(character) = selected_character(state) else {
+        set_error(window, "No se encontró la ficha seleccionada.");
+        return;
+    };
+    {
+        let mut state = state.borrow_mut();
+        state.game_base_dice = character.cliches.iter().map(|cliche| cliche.dice).collect();
+        state.game_dice = state.game_base_dice.clone();
+        state.combat_active = false;
+    }
+    window.set_game_has_result(false);
+    refresh_game_cliches(window, state);
+}
+
+fn lose_game_cliche(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    index: i32,
+    inappropriate: bool,
+) {
+    let Ok(index) = usize::try_from(index) else {
+        set_error(window, "El índice del cliché no es válido.");
+        return;
+    };
+    {
+        let mut app_state = state.borrow_mut();
+        if !app_state.combat_active {
+            set_error(window, "Primero iniciá el combate.");
+            return;
+        }
+        let Some(current_dice) = app_state.game_dice.get_mut(index) else {
+            set_error(window, "No se encontró el cliché de combate.");
+            return;
+        };
+        *current_dice = combat_dice_lost(*current_dice, inappropriate);
+    }
+    window.set_game_has_result(false);
+    refresh_game_cliches(window, state);
+}
+
+fn roll_general_dice(window: &MainWindow) {
+    let dice_count = match window.get_roll_dice_input().trim().parse::<u16>() {
+        Ok(dice_count) if dice_count > 0 => dice_count,
+        _ => {
+            set_error(window, "Ingresá una cantidad de dados mayor que cero.");
+            return;
+        }
+    };
+    let Some(target) = parse_roll_target(window) else {
+        return;
+    };
+    match roll_d6(dice_count, target) {
+        Ok(outcome) => show_roll_outcome(
+            window,
+            outcome.dice,
+            outcome.total,
+            outcome.target,
+            outcome.success,
+        ),
+        Err(error) => set_error(window, &error.to_string()),
+    }
+}
+
+fn roll_selected_cliche(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let Some(character) = selected_character(state) else {
+        set_error(window, "No se encontró la ficha seleccionada.");
+        return;
+    };
+    let Ok(index) = usize::try_from(window.get_selected_game_cliche()) else {
+        set_error(window, "Elegí un cliché para la tirada.");
+        return;
+    };
+    let Some(cliche) = character.cliches.get(index).cloned() else {
+        set_error(window, "No se encontró el cliché seleccionado.");
+        return;
+    };
+    let (current_dice, combat_active) = {
+        let state = state.borrow();
+        (state.game_dice.get(index).copied(), state.combat_active)
+    };
+    let Some(current_dice) = current_dice else {
+        set_error(window, "No se encontró el cliché de combate.");
+        return;
+    };
+    if !combat_active {
+        set_error(window, "Primero iniciá el combate.");
+        return;
+    }
+    if current_dice == 0 {
+        set_error(
+            window,
+            "Este cliché llegó a cero dados: el personaje está derrotado.",
+        );
+        return;
+    }
+    let pump_dice = match window.get_pump_dice_input().trim().parse::<u8>() {
+        Ok(pump_dice) => pump_dice,
+        Err(_) => {
+            set_error(
+                window,
+                "El impulso debe ser un número entero entre 0 y 255.",
+            );
+            return;
+        }
+    };
+    let Some(target) = parse_roll_target(window) else {
+        return;
+    };
+    let use_lucky_shot = window.get_use_lucky_shot();
+    if use_lucky_shot && character.lucky_shots_used >= character.lucky_shots_total() {
+        set_error(window, "No quedan usos de Lucky Shots disponibles.");
+        return;
+    }
+    let dice_count =
+        pumped_dice_count(current_dice, pump_dice).saturating_add(u16::from(use_lucky_shot));
+    let outcome = match roll_d6(dice_count, target) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            set_error(window, &error.to_string());
+            return;
+        }
+    };
+
+    let mut updated_character = character;
+    if use_lucky_shot {
+        let Some(next_used) = updated_character.lucky_shots_used.checked_add(1) else {
+            set_error(window, "No se puede registrar otro uso de Lucky Shots.");
+            return;
+        };
+        updated_character.lucky_shots_used = next_used;
+        if !persist_character_update(window, state, updated_character.clone()) {
+            return;
+        }
+        window.set_view_lucky_shots_used(to_slint_int(updated_character.lucky_shots_used));
+    }
+
+    let lost = pump_dice_lost(pump_dice, &cliche);
+    let remaining = current_dice.saturating_sub(lost);
+    if let Some(game_dice) = state.borrow_mut().game_dice.get_mut(index) {
+        *game_dice = remaining;
+    }
+    show_roll_outcome(
+        window,
+        outcome.dice,
+        outcome.total,
+        outcome.target,
+        outcome.success,
+    );
+    window.set_game_pump_loss(i32::from(lost));
+    window.set_game_remaining_dice(i32::from(remaining));
+    window.set_use_lucky_shot(false);
+    refresh_game_cliches(window, state);
+}
+
+fn reset_lucky_shots(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let Some(mut character) = selected_character(state) else {
+        set_error(window, "No se encontró la ficha seleccionada.");
+        return;
+    };
+    character.lucky_shots_used = 0;
+    if !persist_character_update(window, state, character) {
+        return;
+    }
+    window.set_view_lucky_shots_used(0);
+    window.set_lucky_shots_reset_notice(true);
+}
+
+fn selected_character(state: &Rc<std::cell::RefCell<AppState>>) -> Option<Character> {
+    let state = state.borrow();
+    state
+        .selected_id
+        .and_then(|id| state.characters.iter().find(|character| character.id == id))
+        .cloned()
+}
+
+fn parse_roll_target(window: &MainWindow) -> Option<u32> {
+    match window.get_roll_target_input().trim().parse::<i32>() {
+        Ok(target) if target > 0 => Some(target as u32),
+        _ => {
+            set_error(
+                window,
+                "El número objetivo debe estar entre 1 y 2147483647.",
+            );
+            None
+        }
+    }
+}
+
+fn persist_character_update(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    character: Character,
+) -> bool {
+    let repository = Rc::clone(&state.borrow().repository);
+    if let Err(error) = repository.save(&character) {
+        set_error(window, &error.to_string());
+        return false;
+    }
+    let mut state = state.borrow_mut();
+    let Some(existing) = state
+        .characters
+        .iter_mut()
+        .find(|existing| existing.id == character.id)
+    else {
+        set_error(
+            window,
+            "No se encontró la ficha que se estaba actualizando.",
+        );
+        return false;
+    };
+    *existing = character;
+    window.set_error_message("".into());
+    true
+}
+
+fn refresh_game_cliches(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let game_items = {
+        let state = state.borrow();
+        let character = state
+            .selected_id
+            .and_then(|id| state.characters.iter().find(|character| character.id == id));
+        character.map(|character| {
+            character
+                .cliches
+                .iter()
+                .enumerate()
+                .map(|(index, cliche)| {
+                    let current_dice = state.game_dice.get(index).copied().unwrap_or(cliche.dice);
+                    GameClicheItem {
+                        name: cliche.display_name().into(),
+                        base_dice: i32::from(cliche.dice),
+                        current_dice: i32::from(current_dice),
+                        double_pump: cliche.double_pump,
+                        defeated: current_dice == 0,
+                    }
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    window.set_game_cliches(ModelRc::new(VecModel::from(game_items.unwrap_or_default())));
+    window.set_combat_active(state.borrow().combat_active);
+    window.set_lucky_shots_used(to_slint_int(
+        selected_character(state)
+            .map(|character| character.lucky_shots_used)
+            .unwrap_or_default(),
+    ));
+    window.set_lucky_shots_total(to_slint_int(
+        selected_character(state)
+            .map(|character| character.lucky_shots_total())
+            .unwrap_or_default(),
+    ));
+}
+
+fn show_roll_outcome(window: &MainWindow, dice: Vec<u8>, total: u32, target: u32, success: bool) {
+    window.set_game_result_dice(
+        dice.iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+            .into(),
+    );
+    window.set_game_result_total(to_slint_int(total));
+    window.set_game_result_target(to_slint_int(target));
+    window.set_game_roll_success(success);
+    window.set_game_pump_loss(0);
+    window.set_game_remaining_dice(-1);
+    window.set_game_has_result(true);
 }
 
 fn open_editor(
@@ -547,7 +1081,7 @@ fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
         return;
     };
 
-    let settings = CreationSettings::default();
+    let settings = state.borrow().settings.creation_rules();
     let issues = validate_character(&character, &settings);
     set_validation_model(window, &issues);
     if issues.iter().any(|issue| issue.severity == Severity::Error) {
@@ -832,7 +1366,7 @@ fn refresh_editor_feedback(window: &MainWindow, state: &Rc<std::cell::RefCell<Ap
         window.set_validation_issues(ModelRc::new(VecModel::from(Vec::<ValidationItem>::new())));
         return;
     };
-    let settings = CreationSettings::default();
+    let settings = state.borrow().settings.creation_rules();
     let budget = character.budget();
     window.set_budget_spent(to_slint_int(budget.spent));
     window.set_budget_total(to_slint_int(budget.total));
