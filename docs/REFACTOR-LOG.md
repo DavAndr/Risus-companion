@@ -21,3 +21,10 @@
 - Desvíos: `main` tenía un commit posterior a `4e6e020`; se preservó y se creó `refactor/estructura` desde el estado actual.
 - Pendientes manuales: ninguno.
 - Verificación final: `cargo fmt --check` pasó; se ejecutaron las pruebas de workspace y las 5 pruebas nuevas de compatibilidad.
+
+## Paso 1
+
+- Estado: completado
+- Decisiones: `CharacterRepository::list` ahora devuelve personajes válidos y omitidos; el arranque usa valores predeterminados para borrador/ajustes corruptos y muestra una advertencia global resumida.
+- Desvíos: ninguno.
+- Pendientes manuales: ninguno.

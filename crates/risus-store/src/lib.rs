@@ -10,8 +10,20 @@ use risus_core::{AppSettings, CHARACTER_SCHEMA_VERSION, Character, CharacterId};
 use thiserror::Error;
 use uuid::Uuid;
 
+#[derive(Debug)]
+pub struct CharacterListing {
+    pub characters: Vec<Character>,
+    pub skipped: Vec<SkippedFile>,
+}
+
+#[derive(Debug)]
+pub struct SkippedFile {
+    pub file_name: String,
+    pub error: StoreError,
+}
+
 pub trait CharacterRepository {
-    fn list(&self) -> Result<Vec<Character>, StoreError>;
+    fn list(&self) -> Result<CharacterListing, StoreError>;
     fn get(&self, id: CharacterId) -> Result<Character, StoreError>;
     fn save(&self, character: &Character) -> Result<(), StoreError>;
     fn delete(&self, id: CharacterId) -> Result<(), StoreError>;
@@ -221,10 +233,15 @@ impl SettingsRepository for JsonCharacterRepository {
 }
 
 impl CharacterRepository for JsonCharacterRepository {
-    fn list(&self) -> Result<Vec<Character>, StoreError> {
+    fn list(&self) -> Result<CharacterListing, StoreError> {
         let entries = match fs::read_dir(&self.characters_dir) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(CharacterListing {
+                    characters: Vec::new(),
+                    skipped: Vec::new(),
+                });
+            }
             Err(source) => {
                 return Err(StoreError::Io {
                     operation: "listar",
@@ -257,7 +274,25 @@ impl CharacterRepository for JsonCharacterRepository {
         }
         paths.sort();
 
-        paths.iter().map(|path| self.read_character(path)).collect()
+        let mut characters = Vec::new();
+        let mut skipped = Vec::new();
+        for path in paths {
+            match self.read_character(&path) {
+                Ok(character) => characters.push(character),
+                Err(error) => skipped.push(SkippedFile {
+                    file_name: path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    error,
+                }),
+            }
+        }
+        Ok(CharacterListing {
+            characters,
+            skipped,
+        })
     }
 
     fn get(&self, id: CharacterId) -> Result<Character, StoreError> {
@@ -494,10 +529,19 @@ mod tests {
 
         repository.save(&character).expect("guardar personaje");
         assert_eq!(repository.get(character.id).expect("leer"), character);
-        assert_eq!(repository.list().expect("listar"), vec![character.clone()]);
+        assert_eq!(
+            repository.list().expect("listar").characters,
+            vec![character.clone()]
+        );
 
         repository.delete(character.id).expect("eliminar");
-        assert!(repository.list().expect("listar vacío").is_empty());
+        assert!(
+            repository
+                .list()
+                .expect("listar vacío")
+                .characters
+                .is_empty()
+        );
         assert!(matches!(
             repository.get(character.id),
             Err(StoreError::NotFound { .. })
@@ -527,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_corrupt_character_json_instead_of_skipping_it() {
+    fn skips_corrupt_and_unknown_schema_characters() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
         fs::create_dir_all(repository.characters_dir()).expect("crear directorio");
@@ -537,10 +581,34 @@ mod tests {
         )
         .expect("escribir archivo inválido");
 
-        assert!(matches!(
-            repository.list(),
-            Err(StoreError::InvalidJson { .. })
-        ));
+        let mut unknown = Character::new("Desconocido");
+        unknown.schema_version = CHARACTER_SCHEMA_VERSION + 1;
+        fs::write(
+            repository.characters_dir().join("unknown.json"),
+            serde_json::to_vec(&unknown).expect("serializar versión desconocida"),
+        )
+        .expect("escribir versión desconocida");
+
+        let valid = Character::new("Válido");
+        repository.save(&valid).expect("guardar válido");
+        fs::write(repository.characters_dir().join("ignored.txt"), "texto")
+            .expect("escribir archivo ignorado");
+
+        let listing = repository.list().expect("listar tolerante");
+        assert_eq!(listing.characters, vec![valid]);
+        assert_eq!(listing.skipped.len(), 2);
+        assert!(
+            listing
+                .skipped
+                .iter()
+                .any(|file| matches!(file.error, StoreError::InvalidJson { .. }))
+        );
+        assert!(
+            listing
+                .skipped
+                .iter()
+                .any(|file| matches!(file.error, StoreError::UnsupportedSchemaVersion { .. }))
+        );
     }
 
     #[test]
@@ -617,7 +685,7 @@ mod tests {
         )
         .expect("escribir temporal");
 
-        assert!(repository.list().expect("listar").is_empty());
+        assert!(repository.list().expect("listar").characters.is_empty());
     }
 
     #[test]

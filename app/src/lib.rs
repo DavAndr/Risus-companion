@@ -39,28 +39,49 @@ struct AppState {
     advancement_mode: AdvancementMode,
 }
 
-pub fn run() -> Result<(), Box<dyn Error>> {
-    let project_dirs = ProjectDirs::from("com", "DavAndr", "Risus Companion")
-        .ok_or_else(|| std::io::Error::other("No se pudo determinar el directorio de datos"))?;
-    run_with_data_dir(project_dirs.data_local_dir())
-}
+fn load_initial_state(storage: Rc<dyn CharacterStorage>) -> (AppState, Vec<String>) {
+    let mut warnings = Vec::new();
 
-fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
-    let app_data_dir = data_dir.as_ref().to_path_buf();
-    let repository: Rc<dyn CharacterStorage> = Rc::new(JsonCharacterRepository::new(&app_data_dir));
-    let characters = repository.list()?;
-    let recovered_draft = repository.load_draft()?;
-    let settings = repository.load_settings()?;
-    let window = MainWindow::new()?;
-    window.set_dark_theme(settings.dark_theme);
-    let state = Rc::new(std::cell::RefCell::new(AppState {
-        repository,
+    let listing = match storage.list() {
+        Ok(listing) => listing,
+        Err(error) => {
+            warnings.push(format!("No se pudieron listar las fichas: {error}"));
+            risus_store::CharacterListing {
+                characters: Vec::new(),
+                skipped: Vec::new(),
+            }
+        }
+    };
+    if !listing.skipped.is_empty() {
+        warnings.push(format!(
+            "Se omitieron {} archivos que no se pudieron leer.",
+            listing.skipped.len()
+        ));
+    }
+
+    let draft = match storage.load_draft() {
+        Ok(draft) => draft,
+        Err(error) => {
+            warnings.push(format!("No se pudo cargar el borrador: {error}"));
+            None
+        }
+    };
+    let settings = match storage.load_settings() {
+        Ok(settings) => settings,
+        Err(error) => {
+            warnings.push(format!("No se pudo cargar la configuración: {error}"));
+            AppSettings::default()
+        }
+    };
+
+    let state = AppState {
+        repository: storage,
         #[cfg(target_os = "android")]
-        app_data_dir,
-        characters,
+        app_data_dir: PathBuf::new(),
+        characters: listing.characters,
         selected_id: None,
-        draft: recovered_draft.clone(),
-        dirty: recovered_draft.is_some(),
+        draft: draft.clone(),
+        dirty: draft.is_some(),
         settings,
         game_character_id: None,
         game_cliche_signature: Vec::new(),
@@ -71,8 +92,32 @@ fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
         advancement_challenged: Vec::new(),
         advancement_results: Vec::new(),
         advancement_mode: AdvancementMode::Adventure,
-    }));
+    };
+    (state, warnings)
+}
 
+pub fn run() -> Result<(), Box<dyn Error>> {
+    let project_dirs = ProjectDirs::from("com", "DavAndr", "Risus Companion")
+        .ok_or_else(|| std::io::Error::other("No se pudo determinar el directorio de datos"))?;
+    run_with_data_dir(project_dirs.data_local_dir())
+}
+
+fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
+    let app_data_dir = data_dir.as_ref().to_path_buf();
+    let repository: Rc<dyn CharacterStorage> = Rc::new(JsonCharacterRepository::new(&app_data_dir));
+    let (initial_state, warnings) = load_initial_state(repository);
+    let recovered_draft = initial_state.draft.clone();
+    let window = MainWindow::new()?;
+    window.set_dark_theme(initial_state.settings.dark_theme);
+    let state = Rc::new(std::cell::RefCell::new(initial_state));
+    #[cfg(target_os = "android")]
+    {
+        state.borrow_mut().app_data_dir = app_data_dir;
+    }
+
+    if !warnings.is_empty() {
+        set_error(&window, &warnings.join(" "));
+    }
     refresh_character_list(&window, &state.borrow().characters);
     connect_callbacks(&window, &state);
     #[cfg(target_os = "android")]
@@ -1910,7 +1955,81 @@ pub fn android_main(app: slint::android::AndroidApp) {
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_ascii_digits, next_game_dice, to_slint_int};
+    use std::rc::Rc;
+
+    use risus_core::{AppSettings, Character};
+    use risus_store::{
+        CharacterListing, CharacterRepository, CharacterStorage, DraftRepository,
+        SettingsRepository, StoreError,
+    };
+
+    use super::{filter_ascii_digits, load_initial_state, next_game_dice, to_slint_int};
+
+    struct FakeStorage {
+        draft_error: bool,
+        settings_error: bool,
+    }
+
+    impl CharacterRepository for FakeStorage {
+        fn list(&self) -> Result<CharacterListing, StoreError> {
+            Ok(CharacterListing {
+                characters: Vec::new(),
+                skipped: Vec::new(),
+            })
+        }
+        fn get(&self, _id: risus_core::CharacterId) -> Result<Character, StoreError> {
+            Err(StoreError::NotFound { id: _id })
+        }
+        fn save(&self, _character: &Character) -> Result<(), StoreError> {
+            Ok(())
+        }
+        fn delete(&self, _id: risus_core::CharacterId) -> Result<(), StoreError> {
+            Ok(())
+        }
+        fn export_json(&self, _id: risus_core::CharacterId) -> Result<Vec<u8>, StoreError> {
+            Ok(Vec::new())
+        }
+        fn import_json(&self, _contents: &[u8]) -> Result<Character, StoreError> {
+            Ok(Character::new("Importada"))
+        }
+    }
+
+    impl DraftRepository for FakeStorage {
+        fn load_draft(&self) -> Result<Option<Character>, StoreError> {
+            if self.draft_error {
+                Err(StoreError::Io {
+                    operation: "leer",
+                    path: "draft.json".into(),
+                    source: std::io::Error::other("borrador corrupto"),
+                })
+            } else {
+                Ok(None)
+            }
+        }
+        fn save_draft(&self, _character: &Character) -> Result<(), StoreError> {
+            Ok(())
+        }
+        fn delete_draft(&self, _id: risus_core::CharacterId) -> Result<bool, StoreError> {
+            Ok(false)
+        }
+    }
+
+    impl SettingsRepository for FakeStorage {
+        fn load_settings(&self) -> Result<AppSettings, StoreError> {
+            if self.settings_error {
+                Err(StoreError::Io {
+                    operation: "leer",
+                    path: "settings.json".into(),
+                    source: std::io::Error::other("ajustes corruptos"),
+                })
+            } else {
+                Ok(AppSettings::default())
+            }
+        }
+        fn save_settings(&self, _settings: &AppSettings) -> Result<(), StoreError> {
+            Ok(())
+        }
+    }
 
     #[test]
     fn budget_values_saturate_at_the_ui_integer_limit() {
@@ -1931,5 +2050,31 @@ mod tests {
         assert_eq!(next_game_dice(3, false), Some(2));
         assert_eq!(next_game_dice(0, false), None);
         assert_eq!(next_game_dice(u8::MAX, true), None);
+    }
+
+    #[test]
+    fn initial_state_uses_default_settings_when_settings_are_corrupt() {
+        let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+            draft_error: false,
+            settings_error: true,
+        });
+        let (state, warnings) = load_initial_state(storage);
+        assert_eq!(state.settings, AppSettings::default());
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("configuración"))
+        );
+    }
+
+    #[test]
+    fn initial_state_drops_corrupt_draft_with_warning() {
+        let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+            draft_error: true,
+            settings_error: false,
+        });
+        let (state, warnings) = load_initial_state(storage);
+        assert!(state.draft.is_none());
+        assert!(warnings.iter().any(|warning| warning.contains("borrador")));
     }
 }
