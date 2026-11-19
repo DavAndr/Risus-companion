@@ -1,26 +1,42 @@
-use std::{error::Error, path::Path, rc::Rc};
+use std::{error::Error, fs, path::Path, rc::Rc};
+
+#[cfg(not(target_os = "android"))]
+use std::io::Read;
+
+#[cfg(target_os = "android")]
+use std::path::PathBuf;
 
 use directories::ProjectDirs;
 use risus_core::{
-    AppSettings, Character, CharacterId, Cliche, Severity, combat_dice_lost, pump_dice_lost,
-    pumped_dice_count, roll_d6, validate_character,
+    AdvancementError, AdvancementMode, AppSettings, Character, CharacterId, Cliche, Severity,
+    apply_advancement, roll_d6, validate_character,
 };
 use risus_store::{CharacterStorage, JsonCharacterRepository};
 use slint::{ModelRc, VecModel};
+
+#[cfg(target_os = "android")]
+mod android_bridge;
 
 slint::include_modules!();
 
 struct AppState {
     repository: Rc<dyn CharacterStorage>,
+    #[cfg(target_os = "android")]
+    app_data_dir: PathBuf,
     characters: Vec<Character>,
     selected_id: Option<CharacterId>,
     draft: Option<Character>,
     dirty: bool,
     settings: AppSettings,
     game_character_id: Option<CharacterId>,
-    game_base_dice: Vec<u8>,
+    game_cliche_signature: Vec<(String, u8)>,
     game_dice: Vec<u8>,
-    combat_active: bool,
+    io_pending: bool,
+    #[cfg(target_os = "android")]
+    pending_export_path: Option<PathBuf>,
+    advancement_challenged: Vec<bool>,
+    advancement_results: Vec<String>,
+    advancement_mode: AdvancementMode,
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -30,8 +46,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 }
 
 fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
-    let repository: Rc<dyn CharacterStorage> =
-        Rc::new(JsonCharacterRepository::new(data_dir.as_ref()));
+    let app_data_dir = data_dir.as_ref().to_path_buf();
+    let repository: Rc<dyn CharacterStorage> = Rc::new(JsonCharacterRepository::new(&app_data_dir));
     let characters = repository.list()?;
     let recovered_draft = repository.load_draft()?;
     let settings = repository.load_settings()?;
@@ -39,19 +55,44 @@ fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
     window.set_dark_theme(settings.dark_theme);
     let state = Rc::new(std::cell::RefCell::new(AppState {
         repository,
+        #[cfg(target_os = "android")]
+        app_data_dir,
         characters,
         selected_id: None,
         draft: recovered_draft.clone(),
         dirty: recovered_draft.is_some(),
         settings,
         game_character_id: None,
-        game_base_dice: Vec::new(),
+        game_cliche_signature: Vec::new(),
         game_dice: Vec::new(),
-        combat_active: false,
+        io_pending: false,
+        #[cfg(target_os = "android")]
+        pending_export_path: None,
+        advancement_challenged: Vec::new(),
+        advancement_results: Vec::new(),
+        advancement_mode: AdvancementMode::Adventure,
     }));
 
     refresh_character_list(&window, &state.borrow().characters);
     connect_callbacks(&window, &state);
+    #[cfg(target_os = "android")]
+    let _platform_event_timer = {
+        let timer = slint::Timer::default();
+        let weak = window.as_weak();
+        let state = Rc::clone(&state);
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(200),
+            move || {
+                if let Some(window) = weak.upgrade() {
+                    for event in android_bridge::take_events() {
+                        handle_android_bridge_event(&window, &state, event);
+                    }
+                }
+            },
+        );
+        timer
+    };
     if let Some(character) = recovered_draft {
         open_editor(&window, &state, character);
         state.borrow_mut().dirty = true;
@@ -69,6 +110,66 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         window.on_search_changed(move |_| {
             if let Some(window) = weak.upgrade() {
                 refresh_character_list(&window, &state.borrow().characters);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_import_character(move || {
+            if let Some(window) = weak.upgrade() {
+                import_character(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_export_character(move |share| {
+            if let Some(window) = weak.upgrade() {
+                export_character(&window, &state, share);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_open_advancement(move || {
+            if let Some(window) = weak.upgrade() {
+                open_advancement(&window, &state);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_set_advancement_mode(move |mode| {
+            if let Some(window) = weak.upgrade() {
+                set_advancement_mode(&window, &state, mode);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_toggle_advancement_challenge(move |index| {
+            if let Some(window) = weak.upgrade() {
+                toggle_advancement_challenge(&window, &state, index);
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = Rc::clone(state);
+        window.on_roll_advancement(move |index| {
+            if let Some(window) = weak.upgrade() {
+                roll_advancement(&window, &state, index);
             }
         });
     }
@@ -454,59 +555,31 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
     {
         let weak = window.as_weak();
         let state = Rc::clone(state);
-        window.on_start_combat(move || {
-            if let Some(window) = weak.upgrade() {
-                start_combat(&window, &state);
-            }
-        });
-    }
-
-    {
-        let weak = window.as_weak();
-        let state = Rc::clone(state);
-        window.on_end_combat(move || {
-            if let Some(window) = weak.upgrade() {
-                end_combat(&window, &state);
-            }
-        });
-    }
-
-    {
-        let weak = window.as_weak();
-        let state = Rc::clone(state);
-        window.on_lose_game_cliche(move |index, inappropriate| {
-            if let Some(window) = weak.upgrade() {
-                lose_game_cliche(&window, &state, index, inappropriate);
-            }
-        });
-    }
-
-    {
-        let weak = window.as_weak();
-        let state = Rc::clone(state);
         window.on_select_game_cliche(move |index| {
             if let Some(window) = weak.upgrade() {
                 let Ok(index) = usize::try_from(index) else {
                     set_error(&window, "El índice del cliché no es válido.");
                     return;
                 };
-                let Some(cliche) = selected_character(&state)
-                    .and_then(|character| character.cliches.get(index).cloned())
-                else {
+                if selected_character(&state)
+                    .is_none_or(|character| index >= character.cliches.len())
+                {
                     set_error(&window, "No se encontró el cliché elegido.");
                     return;
-                };
+                }
                 window.set_selected_game_cliche(index as i32);
-                window.set_selected_game_cliche_name(cliche.display_name().into());
+                window.set_error_message("".into());
+                window.set_game_has_result(false);
             }
         });
     }
 
     {
         let weak = window.as_weak();
-        window.on_roll_general_dice(move || {
+        let state = Rc::clone(state);
+        window.on_adjust_game_cliche(move |index, increase| {
             if let Some(window) = weak.upgrade() {
-                roll_general_dice(&window);
+                adjust_game_cliche(&window, &state, index, increase);
             }
         });
     }
@@ -517,25 +590,6 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         window.on_roll_selected_cliche(move || {
             if let Some(window) = weak.upgrade() {
                 roll_selected_cliche(&window, &state);
-            }
-        });
-    }
-
-    {
-        let weak = window.as_weak();
-        window.on_toggle_lucky_shot(move || {
-            if let Some(window) = weak.upgrade() {
-                window.set_use_lucky_shot(!window.get_use_lucky_shot());
-            }
-        });
-    }
-
-    {
-        let weak = window.as_weak();
-        let state = Rc::clone(state);
-        window.on_reset_lucky_shots(move || {
-            if let Some(window) = weak.upgrade() {
-                reset_lucky_shots(&window, &state);
             }
         });
     }
@@ -556,6 +610,10 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
             let Some(window) = weak.upgrade() else {
                 return slint::CloseRequestResponse::HideWindow;
             };
+            if window.get_screen() == 6 {
+                window.set_screen(2);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
             if window.get_screen() == 5 {
                 window.set_screen(2);
                 return slint::CloseRequestResponse::KeepWindowShown;
@@ -586,6 +644,545 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
             }
             slint::CloseRequestResponse::HideWindow
         });
+    }
+}
+
+fn import_character(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    if state.borrow().io_pending {
+        set_error(window, "Ya hay una operación de archivos en curso.");
+        return;
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        state.borrow_mut().io_pending = true;
+        if let Err(error) = android_bridge::request_import() {
+            state.borrow_mut().io_pending = false;
+            set_error(window, &error);
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    if let Some(path) = rfd::FileDialog::new()
+        .add_filter("JSON", &["json"])
+        .pick_file()
+    {
+        match read_import_file(&path) {
+            Ok(contents) => import_character_json(window, state, &contents),
+            Err(error) => set_error(
+                window,
+                &format!("No se pudo leer el archivo {}: {error}", path.display()),
+            ),
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn read_import_file(path: &Path) -> std::io::Result<Vec<u8>> {
+    const MAX_IMPORT_SIZE: u64 = 5 * 1024 * 1024;
+    let file = fs::File::open(path)?;
+    let mut contents = Vec::new();
+    file.take(MAX_IMPORT_SIZE + 1).read_to_end(&mut contents)?;
+    if contents.len() as u64 > MAX_IMPORT_SIZE {
+        return Err(std::io::Error::other(
+            "El archivo supera el límite de importación de 5 MiB.",
+        ));
+    }
+    Ok(contents)
+}
+
+fn import_character_json(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    contents: &[u8],
+) {
+    const MAX_IMPORT_SIZE: usize = 5 * 1024 * 1024;
+    if contents.len() > MAX_IMPORT_SIZE {
+        set_error(
+            window,
+            "El archivo supera el límite de importación de 5 MiB.",
+        );
+        return;
+    }
+
+    let repository = Rc::clone(&state.borrow().repository);
+    let mut character = match repository.import_json(contents) {
+        Ok(character) => character,
+        Err(error) => {
+            set_error(window, &error.to_string());
+            return;
+        }
+    };
+    if state
+        .borrow()
+        .characters
+        .iter()
+        .any(|existing| existing.id == character.id)
+    {
+        character.id = CharacterId::new();
+    }
+    if let Err(error) = repository.save(&character) {
+        set_error(window, &error.to_string());
+        return;
+    }
+
+    let name = character.name.clone();
+    {
+        let mut state = state.borrow_mut();
+        state.characters.push(character);
+        state
+            .characters
+            .sort_by_key(|item| item.name.to_lowercase());
+    }
+    window.set_error_message("".into());
+    window.set_status_message(format!("Se importó la ficha «{name}» correctamente.").into());
+    refresh_character_list(window, &state.borrow().characters);
+}
+
+fn export_character(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>, share: bool) {
+    if state.borrow().io_pending {
+        set_error(window, "Ya hay una operación de archivos en curso.");
+        return;
+    }
+    let Some(character) = selected_character(state) else {
+        set_error(
+            window,
+            "No se encontró la ficha seleccionada para exportar.",
+        );
+        return;
+    };
+    let repository = Rc::clone(&state.borrow().repository);
+    let contents = match repository.export_json(character.id) {
+        Ok(contents) => contents,
+        Err(error) => {
+            set_error(window, &error.to_string());
+            return;
+        }
+    };
+    let filename = export_filename(&character.name);
+
+    #[cfg(target_os = "android")]
+    {
+        let path = state
+            .borrow()
+            .app_data_dir
+            .join("exports")
+            .join(format!("{}-{filename}", character.id));
+        let result = (|| {
+            let parent = path
+                .parent()
+                .ok_or_else(|| std::io::Error::other("La ruta de exportación no tiene carpeta"))?;
+            fs::create_dir_all(parent)?;
+            fs::write(&path, contents)?;
+            android_bridge::request_export(
+                path.to_str()
+                    .ok_or_else(|| std::io::Error::other("La ruta no es UTF-8"))?,
+                &filename,
+                share,
+            )
+            .map_err(std::io::Error::other)
+        })();
+        match result {
+            Ok(()) => {
+                let mut app_state = state.borrow_mut();
+                app_state.io_pending = true;
+                app_state.pending_export_path = Some(path);
+                window.set_error_message("".into());
+                window.set_status_message(
+                    if share {
+                        "Elegí dónde guardar el JSON; después se va a abrir el menú para compartir."
+                    } else {
+                        "Elegí dónde guardar el archivo JSON."
+                    }
+                    .into(),
+                );
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&path);
+                set_error(
+                    window,
+                    &format!("No se pudo preparar la exportación: {error}"),
+                );
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("JSON", &["json"])
+            .set_file_name(&filename)
+            .save_file()
+        else {
+            return;
+        };
+        match fs::write(&path, contents) {
+            Ok(()) => {
+                window.set_error_message("".into());
+                window.set_status_message(
+                    format!("Se exportó el JSON en {}.", path.display()).into(),
+                );
+            }
+            Err(error) => set_error(
+                window,
+                &format!("No se pudo escribir el archivo {}: {error}", path.display()),
+            ),
+        }
+        if share {
+            window.set_status_message(
+                format!(
+                    "Guardé el JSON en {}. En escritorio, compartilo desde el explorador de archivos.",
+                    path.display()
+                )
+                .into(),
+            );
+        }
+    }
+}
+
+fn export_filename(character_name: &str) -> String {
+    let safe_name = character_name
+        .chars()
+        .map(|character| {
+            if character.is_alphanumeric() || matches!(character, ' ' | '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if safe_name.is_empty() {
+        "personaje.json".to_string()
+    } else {
+        format!("{safe_name}.json")
+    }
+}
+
+#[cfg(target_os = "android")]
+fn handle_android_bridge_event(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    event: android_bridge::BridgeEvent,
+) {
+    match event {
+        android_bridge::BridgeEvent::Imported(Ok(contents)) => {
+            state.borrow_mut().io_pending = false;
+            import_character_json(window, state, &contents);
+        }
+        android_bridge::BridgeEvent::Imported(Err(error)) => {
+            state.borrow_mut().io_pending = false;
+            set_error(window, &error);
+        }
+        android_bridge::BridgeEvent::ImportCancelled => {
+            state.borrow_mut().io_pending = false;
+        }
+        android_bridge::BridgeEvent::Exported(result) => {
+            let path = {
+                let mut state = state.borrow_mut();
+                state.io_pending = false;
+                state.pending_export_path.take()
+            };
+            if let Some(path) = path
+                && let Err(error) = fs::remove_file(&path)
+            {
+                set_error(
+                    window,
+                    &format!("Se exportó el archivo, pero no se pudo borrar el temporal: {error}"),
+                );
+                return;
+            }
+            match result {
+                Ok(()) => {
+                    window.set_error_message("".into());
+                    window.set_status_message("La ficha se exportó correctamente.".into());
+                }
+                Err(error) => set_error(window, &error),
+            }
+        }
+        android_bridge::BridgeEvent::ExportCancelled => {
+            let path = {
+                let mut state = state.borrow_mut();
+                state.io_pending = false;
+                state.pending_export_path.take()
+            };
+            if let Some(path) = path
+                && let Err(error) = fs::remove_file(&path)
+            {
+                set_error(
+                    window,
+                    &format!("No se pudo borrar el archivo temporal de exportación: {error}"),
+                );
+            }
+        }
+        android_bridge::BridgeEvent::Failure(error) => {
+            let path = {
+                let mut state = state.borrow_mut();
+                state.io_pending = false;
+                state.pending_export_path.take()
+            };
+            let cleanup_error = path
+                .and_then(|path| fs::remove_file(path).err())
+                .map(|error| format!(" No se pudo borrar el archivo temporal: {error}"))
+                .unwrap_or_default();
+            set_error(window, &format!("{error}{cleanup_error}"));
+        }
+    }
+}
+
+fn open_advancement(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let Some(character) = selected_character(state) else {
+        set_error(window, "No se encontró la ficha para registrar avances.");
+        return;
+    };
+    {
+        let mut state = state.borrow_mut();
+        state.advancement_challenged = vec![false; character.cliches.len()];
+        state.advancement_results = vec![String::new(); character.cliches.len()];
+        state.advancement_mode = AdvancementMode::Adventure;
+    }
+    window.set_advancement_mode(0);
+    window.set_advancement_name("".into());
+    window.set_new_cliche_name("".into());
+    window.set_error_message("".into());
+    window.set_status_message("".into());
+    refresh_advancement_models(window, state, &character);
+    window.set_screen(6);
+}
+
+fn set_advancement_mode(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>, mode: i32) {
+    let mode = match mode {
+        0 => AdvancementMode::Adventure,
+        1 => AdvancementMode::MidSession,
+        2 => AdvancementMode::LongHaul,
+        3 => AdvancementMode::NewCliche,
+        _ => {
+            set_error(window, "El tipo de avance seleccionado no es válido.");
+            return;
+        }
+    };
+    let mut app_state = state.borrow_mut();
+    app_state.advancement_mode = mode;
+    app_state.advancement_challenged.fill(false);
+    app_state.advancement_results.fill(String::new());
+    window.set_advancement_mode(advancement_mode_code(mode));
+    if let Some(character) = app_state
+        .selected_id
+        .and_then(|id| {
+            app_state
+                .characters
+                .iter()
+                .find(|character| character.id == id)
+        })
+        .cloned()
+    {
+        drop(app_state);
+        refresh_advancement_models(window, state, &character);
+    }
+}
+
+fn toggle_advancement_challenge(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    index: i32,
+) {
+    let Ok(index) = usize::try_from(index) else {
+        set_error(window, "El índice del cliché no es válido.");
+        return;
+    };
+    let character = selected_character(state);
+    let Some(character) = character else {
+        set_error(window, "No se encontró la ficha seleccionada.");
+        return;
+    };
+    {
+        let mut state = state.borrow_mut();
+        if index >= state.advancement_challenged.len() || index >= character.cliches.len() {
+            set_error(window, "No se encontró el cliché elegido.");
+            return;
+        }
+        if state.advancement_mode == AdvancementMode::LongHaul {
+            state.advancement_challenged.fill(false);
+        }
+        state.advancement_challenged[index] = !state.advancement_challenged[index];
+        state.advancement_results[index].clear();
+    }
+    refresh_advancement_models(window, state, &character);
+}
+
+fn roll_advancement(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>, index: i32) {
+    let Ok(index) = usize::try_from(index) else {
+        set_error(window, "El índice del cliché no es válido.");
+        return;
+    };
+    let Some(character) = selected_character(state) else {
+        set_error(window, "No se encontró la ficha seleccionada.");
+        return;
+    };
+    let mode = state.borrow().advancement_mode;
+    if !state
+        .borrow()
+        .advancement_challenged
+        .get(index)
+        .copied()
+        .unwrap_or(false)
+    {
+        set_error(window, "Marcá el cliché como desafiado antes de tirar.");
+        return;
+    }
+    let Some(cliche) = character.cliches.get(index) else {
+        set_error(window, "No se encontró el cliché elegido.");
+        return;
+    };
+    let results = match roll_d6(u16::from(cliche.dice)) {
+        Ok(results) => results,
+        Err(error) => {
+            set_error(window, &error.to_string());
+            return;
+        }
+    };
+    let mut updated = character;
+    let new_name = window.get_new_cliche_name().to_string();
+    let adventure = window.get_advancement_name().to_string();
+    match apply_advancement(
+        &mut updated,
+        index,
+        results.clone(),
+        mode,
+        adventure,
+        (mode == AdvancementMode::NewCliche).then_some(new_name.as_str()),
+    ) {
+        Ok(record) => {
+            if !save_advanced_character(window, state, updated.clone()) {
+                return;
+            }
+            let results_text = results
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let text = if record.mode == AdvancementMode::NewCliche {
+                format!(
+                    "Resultados: {results_text}. Se agregó {} (1).",
+                    record.cliche_name
+                )
+            } else {
+                format!(
+                    "Resultados: {results_text}. {} sube de {} a {} dados.",
+                    record.cliche_name, record.previous_dice, record.new_dice
+                )
+            };
+            {
+                let mut state = state.borrow_mut();
+                state
+                    .advancement_challenged
+                    .resize(updated.cliches.len(), false);
+                state
+                    .advancement_results
+                    .resize(updated.cliches.len(), String::new());
+                if let Some(result) = state.advancement_results.get_mut(index) {
+                    *result = text;
+                }
+            }
+        }
+        Err(AdvancementError::RollDoesNotQualify) => {
+            let results_text = results
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            if let Some(result) = state.borrow_mut().advancement_results.get_mut(index) {
+                *result = format!("Resultados: {results_text}. No avanza.");
+            }
+        }
+        Err(error) => {
+            set_error(window, &error.to_string());
+            return;
+        }
+    }
+    window.set_error_message("".into());
+    refresh_advancement_models(window, state, &selected_character(state).unwrap_or(updated));
+}
+
+fn save_advanced_character(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    character: Character,
+) -> bool {
+    let repository = Rc::clone(&state.borrow().repository);
+    if let Err(error) = repository.save(&character) {
+        set_error(window, &error.to_string());
+        return false;
+    }
+    let mut state = state.borrow_mut();
+    let Some(existing) = state
+        .characters
+        .iter_mut()
+        .find(|existing| existing.id == character.id)
+    else {
+        set_error(
+            window,
+            "No se encontró la ficha que se estaba actualizando.",
+        );
+        return false;
+    };
+    *existing = character.clone();
+    window.set_error_message("".into());
+    refresh_character_list(window, &state.characters);
+    true
+}
+
+fn refresh_advancement_models(
+    window: &MainWindow,
+    state: &Rc<std::cell::RefCell<AppState>>,
+    character: &Character,
+) {
+    let (challenged, results) = {
+        let state = state.borrow();
+        (
+            state.advancement_challenged.clone(),
+            state.advancement_results.clone(),
+        )
+    };
+    let cliches = character
+        .cliches
+        .iter()
+        .enumerate()
+        .map(|(index, cliche)| AdvancementClicheItem {
+            name: cliche.name.clone().into(),
+            dice: i32::from(cliche.dice),
+            challenged: challenged.get(index).copied().unwrap_or(false),
+            result: results.get(index).cloned().unwrap_or_default().into(),
+        })
+        .collect::<Vec<_>>();
+    window.set_advancement_cliches(ModelRc::new(VecModel::from(cliches)));
+    let history = character
+        .advancement_history
+        .iter()
+        .rev()
+        .map(|record| AdvancementHistoryItem {
+            adventure: record.adventure.clone().into(),
+            cliche_name: record.cliche_name.clone().into(),
+            previous_dice: i32::from(record.previous_dice),
+            new_dice: i32::from(record.new_dice),
+            results: record
+                .results
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
+            mode: advancement_mode_code(record.mode),
+        })
+        .collect::<Vec<_>>();
+    window.set_advancement_history(ModelRc::new(VecModel::from(history)));
+}
+
+fn advancement_mode_code(mode: AdvancementMode) -> i32 {
+    match mode {
+        AdvancementMode::Adventure => 0,
+        AdvancementMode::MidSession => 1,
+        AdvancementMode::LongHaul => 2,
+        AdvancementMode::NewCliche => 3,
     }
 }
 
@@ -661,66 +1258,30 @@ fn open_game_tools(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>
     window.set_error_message("".into());
     {
         let mut state = state.borrow_mut();
-        let base_dice = character
+        let cliche_signature = character
             .cliches
             .iter()
-            .map(|cliche| cliche.dice)
+            .map(|cliche| (cliche.name.clone(), cliche.dice))
             .collect::<Vec<_>>();
-        if state.game_character_id != Some(character.id) || state.game_base_dice != base_dice {
+        if state.game_character_id != Some(character.id)
+            || state.game_cliche_signature != cliche_signature
+        {
             state.game_character_id = Some(character.id);
-            state.game_base_dice = base_dice.clone();
-            state.game_dice = base_dice;
-            state.combat_active = false;
+            state.game_cliche_signature = cliche_signature;
+            state.game_dice = character.cliches.iter().map(|cliche| cliche.dice).collect();
         }
     }
-    window.set_roll_dice_input("1".into());
-    window.set_roll_target_input("5".into());
-    window.set_pump_dice_input("0".into());
-    window.set_use_lucky_shot(false);
     window.set_game_has_result(false);
-    window.set_lucky_shots_reset_notice(false);
     window.set_selected_game_cliche(-1);
-    window.set_selected_game_cliche_name("".into());
     refresh_game_cliches(window, state);
     window.set_screen(5);
 }
 
-fn start_combat(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
-    let character = selected_character(state);
-    let Some(character) = character else {
-        set_error(window, "No se encontró la ficha seleccionada.");
-        return;
-    };
-    {
-        let mut state = state.borrow_mut();
-        state.game_base_dice = character.cliches.iter().map(|cliche| cliche.dice).collect();
-        state.game_dice = state.game_base_dice.clone();
-        state.combat_active = true;
-    }
-    window.set_game_has_result(false);
-    refresh_game_cliches(window, state);
-}
-
-fn end_combat(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
-    let Some(character) = selected_character(state) else {
-        set_error(window, "No se encontró la ficha seleccionada.");
-        return;
-    };
-    {
-        let mut state = state.borrow_mut();
-        state.game_base_dice = character.cliches.iter().map(|cliche| cliche.dice).collect();
-        state.game_dice = state.game_base_dice.clone();
-        state.combat_active = false;
-    }
-    window.set_game_has_result(false);
-    refresh_game_cliches(window, state);
-}
-
-fn lose_game_cliche(
+fn adjust_game_cliche(
     window: &MainWindow,
     state: &Rc<std::cell::RefCell<AppState>>,
     index: i32,
-    inappropriate: bool,
+    increase: bool,
 ) {
     let Ok(index) = usize::try_from(index) else {
         set_error(window, "El índice del cliché no es válido.");
@@ -728,145 +1289,61 @@ fn lose_game_cliche(
     };
     {
         let mut app_state = state.borrow_mut();
-        if !app_state.combat_active {
-            set_error(window, "Primero iniciá el combate.");
-            return;
-        }
         let Some(current_dice) = app_state.game_dice.get_mut(index) else {
-            set_error(window, "No se encontró el cliché de combate.");
+            set_error(window, "No se encontró el cliché seleccionado.");
             return;
         };
-        *current_dice = combat_dice_lost(*current_dice, inappropriate);
+        let next_dice = next_game_dice(*current_dice, increase);
+        let Some(next_dice) = next_dice else {
+            set_error(
+                window,
+                if increase {
+                    "No se pueden agregar más dados a este cliché."
+                } else {
+                    "El cliché ya tiene cero dados."
+                },
+            );
+            return;
+        };
+        *current_dice = next_dice;
     }
+    window.set_error_message("".into());
     window.set_game_has_result(false);
     refresh_game_cliches(window, state);
 }
 
-fn roll_general_dice(window: &MainWindow) {
-    let dice_count = match window.get_roll_dice_input().trim().parse::<u16>() {
-        Ok(dice_count) if dice_count > 0 => dice_count,
-        _ => {
-            set_error(window, "Ingresá una cantidad de dados mayor que cero.");
-            return;
-        }
-    };
-    let Some(target) = parse_roll_target(window) else {
-        return;
-    };
-    match roll_d6(dice_count, target) {
-        Ok(outcome) => show_roll_outcome(
-            window,
-            outcome.dice,
-            outcome.total,
-            outcome.target,
-            outcome.success,
-        ),
-        Err(error) => set_error(window, &error.to_string()),
-    }
-}
-
 fn roll_selected_cliche(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
-    let Some(character) = selected_character(state) else {
-        set_error(window, "No se encontró la ficha seleccionada.");
-        return;
-    };
     let Ok(index) = usize::try_from(window.get_selected_game_cliche()) else {
         set_error(window, "Elegí un cliché para la tirada.");
         return;
     };
-    let Some(cliche) = character.cliches.get(index).cloned() else {
+    let current_dice = {
+        let state = state.borrow();
+        state.game_dice.get(index).copied()
+    };
+    let Some(current_dice) = current_dice else {
         set_error(window, "No se encontró el cliché seleccionado.");
         return;
     };
-    let (current_dice, combat_active) = {
-        let state = state.borrow();
-        (state.game_dice.get(index).copied(), state.combat_active)
-    };
-    let Some(current_dice) = current_dice else {
-        set_error(window, "No se encontró el cliché de combate.");
-        return;
-    };
-    if !combat_active {
-        set_error(window, "Primero iniciá el combate.");
-        return;
-    }
     if current_dice == 0 {
-        set_error(
-            window,
-            "Este cliché llegó a cero dados: el personaje está derrotado.",
-        );
+        set_error(window, "El cliché seleccionado tiene cero dados.");
         return;
     }
-    let pump_dice = match window.get_pump_dice_input().trim().parse::<u8>() {
-        Ok(pump_dice) => pump_dice,
-        Err(_) => {
-            set_error(
-                window,
-                "El impulso debe ser un número entero entre 0 y 255.",
-            );
-            return;
+    match roll_d6(u16::from(current_dice)) {
+        Ok(dice) => {
+            window.set_error_message("".into());
+            show_roll_outcome(window, dice);
         }
-    };
-    let Some(target) = parse_roll_target(window) else {
-        return;
-    };
-    let use_lucky_shot = window.get_use_lucky_shot();
-    if use_lucky_shot && character.lucky_shots_used >= character.lucky_shots_total() {
-        set_error(window, "No quedan usos de Lucky Shots disponibles.");
-        return;
+        Err(error) => set_error(window, &error.to_string()),
     }
-    let dice_count =
-        pumped_dice_count(current_dice, pump_dice).saturating_add(u16::from(use_lucky_shot));
-    let outcome = match roll_d6(dice_count, target) {
-        Ok(outcome) => outcome,
-        Err(error) => {
-            set_error(window, &error.to_string());
-            return;
-        }
-    };
-
-    let mut updated_character = character;
-    if use_lucky_shot {
-        let Some(next_used) = updated_character.lucky_shots_used.checked_add(1) else {
-            set_error(window, "No se puede registrar otro uso de Lucky Shots.");
-            return;
-        };
-        updated_character.lucky_shots_used = next_used;
-        if !persist_character_update(window, state, updated_character.clone()) {
-            return;
-        }
-        window.set_view_lucky_shots_used(to_slint_int(updated_character.lucky_shots_used));
-    }
-
-    let lost = pump_dice_lost(pump_dice, &cliche);
-    let remaining = current_dice.saturating_sub(lost);
-    if let Some(game_dice) = state.borrow_mut().game_dice.get_mut(index) {
-        *game_dice = remaining;
-    }
-    show_roll_outcome(
-        window,
-        outcome.dice,
-        outcome.total,
-        outcome.target,
-        outcome.success,
-    );
-    window.set_game_pump_loss(i32::from(lost));
-    window.set_game_remaining_dice(i32::from(remaining));
-    window.set_use_lucky_shot(false);
-    refresh_game_cliches(window, state);
 }
 
-fn reset_lucky_shots(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
-    let Some(mut character) = selected_character(state) else {
-        set_error(window, "No se encontró la ficha seleccionada.");
-        return;
-    };
-    character.lucky_shots_used = 0;
-    if !persist_character_update(window, state, character) {
-        return;
+fn next_game_dice(current: u8, increase: bool) -> Option<u8> {
+    if increase {
+        current.checked_add(1)
+    } else {
+        current.checked_sub(1)
     }
-    window.set_view_lucky_shots_used(0);
-    window.set_lucky_shots_reset_notice(true);
 }
 
 fn selected_character(state: &Rc<std::cell::RefCell<AppState>>) -> Option<Character> {
@@ -875,46 +1352,6 @@ fn selected_character(state: &Rc<std::cell::RefCell<AppState>>) -> Option<Charac
         .selected_id
         .and_then(|id| state.characters.iter().find(|character| character.id == id))
         .cloned()
-}
-
-fn parse_roll_target(window: &MainWindow) -> Option<u32> {
-    match window.get_roll_target_input().trim().parse::<i32>() {
-        Ok(target) if target > 0 => Some(target as u32),
-        _ => {
-            set_error(
-                window,
-                "El número objetivo debe estar entre 1 y 2147483647.",
-            );
-            None
-        }
-    }
-}
-
-fn persist_character_update(
-    window: &MainWindow,
-    state: &Rc<std::cell::RefCell<AppState>>,
-    character: Character,
-) -> bool {
-    let repository = Rc::clone(&state.borrow().repository);
-    if let Err(error) = repository.save(&character) {
-        set_error(window, &error.to_string());
-        return false;
-    }
-    let mut state = state.borrow_mut();
-    let Some(existing) = state
-        .characters
-        .iter_mut()
-        .find(|existing| existing.id == character.id)
-    else {
-        set_error(
-            window,
-            "No se encontró la ficha que se estaba actualizando.",
-        );
-        return false;
-    };
-    *existing = character;
-    window.set_error_message("".into());
-    true
 }
 
 fn refresh_game_cliches(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
@@ -931,31 +1368,18 @@ fn refresh_game_cliches(window: &MainWindow, state: &Rc<std::cell::RefCell<AppSt
                 .map(|(index, cliche)| {
                     let current_dice = state.game_dice.get(index).copied().unwrap_or(cliche.dice);
                     GameClicheItem {
-                        name: cliche.display_name().into(),
-                        base_dice: i32::from(cliche.dice),
+                        name: cliche.name.clone().into(),
                         current_dice: i32::from(current_dice),
-                        double_pump: cliche.double_pump,
-                        defeated: current_dice == 0,
                     }
                 })
                 .collect::<Vec<_>>()
         })
     };
     window.set_game_cliches(ModelRc::new(VecModel::from(game_items.unwrap_or_default())));
-    window.set_combat_active(state.borrow().combat_active);
-    window.set_lucky_shots_used(to_slint_int(
-        selected_character(state)
-            .map(|character| character.lucky_shots_used)
-            .unwrap_or_default(),
-    ));
-    window.set_lucky_shots_total(to_slint_int(
-        selected_character(state)
-            .map(|character| character.lucky_shots_total())
-            .unwrap_or_default(),
-    ));
 }
 
-fn show_roll_outcome(window: &MainWindow, dice: Vec<u8>, total: u32, target: u32, success: bool) {
+fn show_roll_outcome(window: &MainWindow, dice: Vec<u8>) {
+    let sum = dice.iter().map(|die| u32::from(*die)).sum();
     window.set_game_result_dice(
         dice.iter()
             .map(u8::to_string)
@@ -963,11 +1387,7 @@ fn show_roll_outcome(window: &MainWindow, dice: Vec<u8>, total: u32, target: u32
             .join(", ")
             .into(),
     );
-    window.set_game_result_total(to_slint_int(total));
-    window.set_game_result_target(to_slint_int(target));
-    window.set_game_roll_success(success);
-    window.set_game_pump_loss(0);
-    window.set_game_remaining_dice(-1);
+    window.set_game_result_sum(to_slint_int(sum));
     window.set_game_has_result(true);
 }
 
@@ -1023,6 +1443,7 @@ fn open_character_view(window: &MainWindow, state: &Rc<std::cell::RefCell<AppSta
     window.set_view_lucky_shots_used(to_slint_int(character.lucky_shots_used));
     set_cliche_model(window, &character.cliches);
     set_hook_model(window, &character.hooks);
+    window.set_status_message("".into());
     window.set_screen(2);
 }
 
@@ -1469,6 +1890,10 @@ fn filter_ascii_digits(value: &str) -> String {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
+    if let Err(error) = android_bridge::initialize(app.clone()) {
+        eprintln!("{error}");
+        return;
+    }
     if let Err(error) = slint::android::init(app.clone()) {
         eprintln!("No se pudo inicializar el backend Android de Slint: {error}");
         return;
@@ -1485,7 +1910,7 @@ pub fn android_main(app: slint::android::AndroidApp) {
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_ascii_digits, to_slint_int};
+    use super::{filter_ascii_digits, next_game_dice, to_slint_int};
 
     #[test]
     fn budget_values_saturate_at_the_ui_integer_limit() {
@@ -1498,5 +1923,13 @@ mod tests {
         assert_eq!(filter_ascii_digits("12 dados 3"), "123");
         assert_eq!(filter_ascii_digits("4.5"), "45");
         assert_eq!(filter_ascii_digits(""), "");
+    }
+
+    #[test]
+    fn game_dice_adjust_by_exactly_one_and_stay_within_bounds() {
+        assert_eq!(next_game_dice(3, true), Some(4));
+        assert_eq!(next_game_dice(3, false), Some(2));
+        assert_eq!(next_game_dice(0, false), None);
+        assert_eq!(next_game_dice(u8::MAX, true), None);
     }
 }

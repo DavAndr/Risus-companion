@@ -42,34 +42,43 @@ cargo run -p risus-companion-app
 
 ## Compilar e instalar en Android
 
-Con un dispositivo conectado y la depuración USB autorizada, compilá, instalá
-y ejecutá la aplicación con `cargo-apk`:
+La app usa una actividad Java pequeña para recibir los resultados del selector
+SAF y abrir Android Sharesheet; el dominio y la interfaz siguen en Rust y
+Slint. El script compila esa actividad, la integra al APK y vuelve a firmarlo.
+Con `ANDROID_HOME`, `ANDROID_NDK_ROOT` y `JAVA_HOME` configurados, ejecutá:
 
 ```powershell
 $env:ANDROID_NDK_ROOT = Get-ChildItem "$env:ANDROID_HOME\ndk" -Directory |
     Sort-Object { [version]$_.Name } -Descending |
     Select-Object -First 1 -ExpandProperty FullName
-cargo apk run --target aarch64-linux-android --lib -p risus-companion-app
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Android.ps1
 ```
 
-Para generar el APK sin instalarlo:
+El APK firmado queda en `target\android\risus-companion.apk`. Para instalarlo
+en un dispositivo conectado con depuración USB autorizada, usá:
 
 ```powershell
-$env:ANDROID_NDK_ROOT = Get-ChildItem "$env:ANDROID_HOME\ndk" -Directory |
-    Sort-Object { [version]$_.Name } -Descending |
-    Select-Object -First 1 -ExpandProperty FullName
-cargo apk build --target aarch64-linux-android --lib -p risus-companion-app
-```
-
-Instalá el APK generado manualmente en un dispositivo conectado:
-
-```powershell
-adb install -r "<ruta al APK generado por cargo-apk>"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Android.ps1 -Install
 ```
 
 El backend Android de Slint usa `android-activity`; la entrada nativa es
 `android_main`. Para el detalle del backend y las variables de entorno, consultá
 la [documentación de Slint para Android](https://docs.slint.dev/latest/docs/rust/slint/android/).
+
+## Avances y archivos JSON
+
+Desde la ficha se puede registrar un avance de fin de aventura, un salto a
+mitad de partida, la variante long-haul (un solo cliché) o asignar el dado
+ganado a un cliché nuevo. Se tira un d6 por cada dado permanente del cliché
+desafiado; el avance se aplica solo si todos los resultados son pares. El
+historial exitoso se guarda en la ficha.
+
+La lista permite importar JSON y la vista de ficha permite exportarlo o
+compartirlo. En Android se usa el selector nativo SAF; al compartir, primero se
+elige dónde guardar el JSON y luego se abre Android Sharesheet. En escritorio se
+usan diálogos nativos de archivos. Si el UUID importado ya existe, se genera uno
+nuevo para evitar reemplazar una ficha local. Los supuestos de reglas se
+documentan en [docs/SUPUESTOS.md](docs/SUPUESTOS.md).
 
 ## Herramientas de juego
 

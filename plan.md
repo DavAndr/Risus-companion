@@ -37,10 +37,7 @@ Antes de escribir código, confirmá las versiones actuales de Slint, del NDK/SD
 **Validación:** devolvé una lista de problemas con severidad (Error/Advertencia). Ejemplos: nombre vacío, ningún cliché, rango fuera de 1–6, rango sobre el tope de creación, presupuesto excedido (error), dados sin gastar (advertencia), clichés duplicados (advertencia). Agregá un **modo GM** en configuración donde los errores de reglas pasan a advertencias (el GM puede relajar parámetros).
 
 **Herramientas de juego (Fase 2):**
-- Tirador de dados: tirada de N d6 sumados, comparada contra Número Objetivo con presets: 5 (pan comido), 10 (desafío profesional), 15 (heroico), 20 (maestro), 30 (sobrehumano). Éxito si la suma iguala o supera el objetivo.
-- Contador de dados actuales por cliché durante un combate: el que pierde la ronda pierde 1 dado (3 si usó un cliché "inapropiado" y perdió contra uno apropiado). Un cliché en 0 dados = personaje derrotado. Botón "terminar combate" que restaura los dados.
-- **Pump:** suma dados a una tirada y, después de resolverla, se pierden dados iguales al impulso. Double-pump: solo la mitad (ejemplo: Hechicero [5] tira 11 dados y pierde 3). El redondeo en impares no está definido: usá redondeo hacia arriba y marcalo como supuesto configurable.
-- Contador de Lucky Shots usados, con reset por sesión.
+- La pantalla permite elegir un cliché, tirar su cantidad actual de dados y ajustar esa cantidad con botones de +1 y −1. Estos ajustes son temporales y no modifican la ficha guardada.
 
 **Avance de personaje (Fase 3):** al final de una aventura se tira contra cada cliché desafiado, con todos sus dados (ignorando heridas). Si **todos** los dados dan par, el cliché sube +1 de forma permanente. Tope absoluto: 6. Opciones: salto a mitad de partida (tirada inmediata), agregar un cliché nuevo (los dados ganados pueden ir al nuevo) y variante "long-haul" (tirar solo contra un cliché elegido). Guardá un historial de avances en la ficha.
 

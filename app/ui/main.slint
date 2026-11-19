@@ -25,10 +25,23 @@ export struct ValidationItem {
 
 export struct GameClicheItem {
     name: string,
-    base-dice: int,
     current-dice: int,
-    double-pump: bool,
-    defeated: bool,
+}
+
+export struct AdvancementClicheItem {
+    name: string,
+    dice: int,
+    challenged: bool,
+    result: string,
+}
+
+export struct AdvancementHistoryItem {
+    adventure: string,
+    cliche-name: string,
+    previous-dice: int,
+    new-dice: int,
+    results: string,
+    mode: int,
 }
 
 component ClicheEditor inherits Rectangle {
@@ -133,16 +146,15 @@ export component MainWindow inherits Window {
     in-out property <[HookItem]> hooks: [];
     in-out property <[ValidationItem]> validation-issues: [];
     in-out property <[GameClicheItem]> game-cliches: [];
+    in-out property <[AdvancementClicheItem]> advancement-cliches: [];
+    in-out property <[AdvancementHistoryItem]> advancement-history: [];
     in-out property <string> character-name: "";
     in-out property <string> character-budget: "";
     in-out property <string> settings-base-dice: "10";
     in-out property <string> settings-max-cliche-dice: "4";
     in-out property <string> settings-max-hooks: "2";
-    in-out property <string> roll-dice-input: "1";
-    in-out property <string> roll-target-input: "5";
-    in-out property <string> pump-dice-input: "0";
-    in-out property <string> selected-game-cliche-name: "";
     in-out property <string> game-result-dice: "";
+    in-out property <int> game-result-sum: 0;
     in-out property <string> character-tale: "";
     in-out property <string> search-query: "";
     in-out property <string> view-name: "";
@@ -152,23 +164,17 @@ export component MainWindow inherits Window {
     in-out property <int> view-lucky-shots-used: 0;
     in-out property <int> view-lucky-shots-total: 0;
     in-out property <string> error-message: "";
+    in-out property <string> status-message: "";
+    in-out property <string> advancement-name: "";
+    in-out property <string> new-cliche-name: "";
+    in-out property <int> advancement-mode: 0;
     in-out property <bool> recovered-draft: false;
     in-out property <bool> dark-theme: true;
     in-out property <bool> settings-gm-mode: false;
     in-out property <bool> settings-dark-theme: true;
-    in-out property <bool> combat-active: false;
-    in-out property <bool> use-lucky-shot: false;
-    in-out property <bool> game-roll-success: false;
     in-out property <bool> game-has-result: false;
-    in-out property <bool> lucky-shots-reset-notice: false;
     in-out property <int> lucky-shots-dice: 0;
-    in-out property <int> lucky-shots-used: 0;
-    in-out property <int> lucky-shots-total: 0;
     in-out property <int> selected-game-cliche: -1;
-    in-out property <int> game-result-total: 0;
-    in-out property <int> game-result-target: 0;
-    in-out property <int> game-pump-loss: 0;
-    in-out property <int> game-remaining-dice: -1;
     in-out property <int> budget-spent: 0;
     in-out property <int> budget-total: 10;
     in-out property <bool> budget-exceeded: false;
@@ -189,6 +195,12 @@ export component MainWindow inherits Window {
     callback discard-changes();
     callback keep-editing();
     callback search-changed(string);
+    callback import-character();
+    callback export-character(bool);
+    callback open-advancement();
+    callback set-advancement-mode(int);
+    callback toggle-advancement-challenge(int);
+    callback roll-advancement(int);
     callback draft-changed();
     callback creation-budget-changed(string);
     callback cliche-name-changed(int, string);
@@ -208,14 +220,9 @@ export component MainWindow inherits Window {
     callback save-settings();
     callback back-to-main();
     callback open-game-tools();
-    callback start-combat();
-    callback end-combat();
-    callback lose-game-cliche(int, bool);
     callback select-game-cliche(int);
-    callback roll-general-dice();
+    callback adjust-game-cliche(int, bool);
     callback roll-selected-cliche();
-    callback toggle-lucky-shot();
-    callback reset-lucky-shots();
 
     if root.error-message != "" : Rectangle {
         x: 8px;
@@ -284,6 +291,16 @@ export component MainWindow inherits Window {
             clicked => root.create-character();
         }
         Button {
+            text: Translations.import-character;
+            height: 52px;
+            clicked => root.import-character();
+        }
+        if root.status-message != "" : Text {
+            text: root.status-message;
+            color: root.dark-theme ? #a6ddb5 : #315d3b;
+            wrap: word-wrap;
+        }
+        Button {
             text: Translations.about;
             height: 48px;
             clicked => { root.screen = 3; }
@@ -301,7 +318,7 @@ export component MainWindow inherits Window {
         }
 
         ListView {
-            height: parent.height - 180px;
+            height: parent.height - 240px;
             for character in root.characters : Rectangle {
                 height: 132px;
                 background: root.dark-theme ? #252b35 : #fffdf8;
@@ -495,8 +512,13 @@ export component MainWindow inherits Window {
         spacing: 8px;
 
         Text { text: root.view-name; font-size: 26px; color: root.dark-theme ? #f4f7fb : #25211b; }
+        if root.status-message != "" : Text {
+            text: root.status-message;
+            color: root.dark-theme ? #a6ddb5 : #315d3b;
+            wrap: word-wrap;
+        }
         ScrollView {
-            height: parent.height - 188px;
+            height: parent.height - 292px;
             VerticalLayout {
                 spacing: 8px;
                 Text { text: Translations.view-cliches-title; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
@@ -524,6 +546,24 @@ export component MainWindow inherits Window {
                 height: 52px;
                 primary: true;
                 clicked => root.open-game-tools();
+            }
+            Button {
+                text: Translations.advancement-title;
+                height: 52px;
+                clicked => root.open-advancement();
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: Translations.export-character;
+                    height: 52px;
+                    clicked => root.export-character(false);
+                }
+                Button {
+                    text: Translations.share-character;
+                    height: 52px;
+                    clicked => root.export-character(true);
+                }
             }
             HorizontalLayout {
                 spacing: 8px;
@@ -633,167 +673,204 @@ export component MainWindow inherits Window {
         y: root.error-message == "" ? 12px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" ? 24px : 84px);
-        spacing: 6px;
+        spacing: 8px;
 
         Text { text: Translations.game-tools-title + " — " + root.view-name; font-size: 22px; }
-        HorizontalLayout {
-            spacing: 8px;
-            Button {
-                text: root.combat-active ? Translations.combat-active : Translations.start-combat;
-                height: 48px;
-                enabled: !root.combat-active;
-                clicked => root.start-combat();
-            }
-            Button {
-                text: Translations.end-combat;
-                height: 48px;
-                enabled: root.combat-active;
-                clicked => root.end-combat();
-            }
-        }
-
         ScrollView {
-            height: parent.height - 250px;
+            height: parent.height - 132px;
             VerticalLayout {
                 spacing: 8px;
-                Text { text: Translations.general-roll-title; font-size: 19px; }
-                HorizontalLayout {
-                    Text { text: Translations.dice-label; vertical-alignment: center; }
-                    LineEdit {
-                        text <=> root.roll-dice-input;
-                        input-type: InputType.number;
-                        height: 48px;
-                    }
-                    Button {
-                        text: Translations.roll;
-                        height: 48px;
-                        primary: true;
-                        clicked => root.roll-general-dice();
-                    }
-                }
-                Text { text: Translations.target-label; }
-                HorizontalLayout {
-                    spacing: 4px;
-                    Button { text: Translations.target-easy; height: 48px; clicked => { root.roll-target-input = "5"; } }
-                    Button { text: Translations.target-professional; height: 48px; clicked => { root.roll-target-input = "10"; } }
-                    Button { text: Translations.target-heroic; height: 48px; clicked => { root.roll-target-input = "15"; } }
-                }
-                HorizontalLayout {
-                    spacing: 4px;
-                    Button { text: Translations.target-master; height: 48px; clicked => { root.roll-target-input = "20"; } }
-                    Button { text: Translations.target-superhuman; height: 48px; clicked => { root.roll-target-input = "30"; } }
-                    LineEdit {
-                        text <=> root.roll-target-input;
-                        input-type: InputType.number;
-                        height: 48px;
-                    }
-                }
-
-                if root.game-has-result : Rectangle {
-                    width: root.width - 32px;
-                    height: root.game-pump-loss > 0 ? 116px : 84px;
-                    background: root.dark-theme ? #252b35 : #fffdf8;
-                    border-radius: 8px;
-                    VerticalLayout {
-                        padding: 8px;
-                        Text { text: Translations.roll-dice + ": " + root.game-result-dice; wrap: word-wrap; }
-                        Text {
-                            text: Translations.roll-total + ": " + root.game-result-total + " / " + root.game-result-target + " — " + (root.game-roll-success ? Translations.roll-success : Translations.roll-failure);
-                            color: root.game-roll-success ? #4c9aff : #ff8a80;
-                            wrap: word-wrap;
-                        }
-                        if root.game-pump-loss > 0 : Text {
-                            text: Translations.pump-loss + ": " + root.game-pump-loss + " — " + Translations.current-dice + ": " + root.game-remaining-dice;
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-
-                Text { text: Translations.cliche-roll-title; font-size: 19px; }
-                Text {
-                    text: root.selected-game-cliche-name == "" ? Translations.select-cliche-hint : Translations.selected-cliche + ": " + root.selected-game-cliche-name;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    Text { text: Translations.pump-dice; vertical-alignment: center; }
-                    LineEdit {
-                        text <=> root.pump-dice-input;
-                        input-type: InputType.number;
-                        height: 48px;
-                    }
-                    Button {
-                        text: root.use-lucky-shot ? Translations.lucky-shot-enabled : Translations.lucky-shot-disabled;
-                        height: 48px;
-                        clicked => root.toggle-lucky-shot();
-                    }
-                }
-                Text {
-                    text: Translations.lucky-shots-label + ": " + root.lucky-shots-used + " / " + root.lucky-shots-total + " " + Translations.uses-unit;
-                }
-                if root.lucky-shots-reset-notice : Text { text: Translations.lucky-shots-reset; }
-                Button {
-                    text: Translations.roll-cliche;
-                    height: 52px;
-                    primary: true;
-                    enabled: root.combat-active;
-                    clicked => root.roll-selected-cliche();
-                }
-
-                Text { text: Translations.combat-cliches-title; font-size: 19px; }
+                Text { text: Translations.game-cliches-title; font-size: 19px; }
+                if root.game-cliches.length == 0 : Text { text: Translations.no-cliches; }
                 for cliche[index] in root.game-cliches : Rectangle {
                     width: root.width - 32px;
-                    height: 172px;
+                    height: 124px;
                     background: root.dark-theme ? #252b35 : #fffdf8;
                     border-radius: 8px;
                     border-width: 1px;
-                    border-color: root.dark-theme ? #394657 : #d5cec2;
+                    border-color: root.selected-game-cliche == index
+                        ? (root.dark-theme ? #4c9aff : #315d8a)
+                        : (root.dark-theme ? #394657 : #d5cec2);
                     VerticalLayout {
                         padding: 8px;
                         spacing: 4px;
-                        Text {
-                            text: cliche.name + " — " + Translations.current-dice + ": " + cliche.current-dice + " / " + cliche.base-dice;
-                            color: cliche.defeated ? #ff8a80 : (root.dark-theme ? #f4f7fb : #25211b);
-                            wrap: word-wrap;
-                        }
-                        if cliche.defeated : Text { text: Translations.character-defeated; color: #ff8a80; }
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: 8px;
+                            Text {
+                                text: cliche.name + " — " + Translations.current-dice + ": " + cliche.current-dice;
+                                color: root.dark-theme ? #f4f7fb : #25211b;
+                                vertical-alignment: center;
+                            }
                             Button {
                                 text: Translations.select-cliche;
                                 height: 48px;
                                 clicked => root.select-game-cliche(index);
                             }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
                             Button {
-                                text: Translations.lose-one;
+                                text: "-1";
+                                width: 64px;
                                 height: 48px;
-                                enabled: root.combat-active && !cliche.defeated;
-                                clicked => root.lose-game-cliche(index, false);
+                                enabled: cliche.current-dice > 0;
+                                clicked => root.adjust-game-cliche(index, false);
                             }
                             Button {
-                                text: Translations.lose-three;
+                                text: "+1";
+                                width: 64px;
                                 height: 48px;
-                                enabled: root.combat-active && !cliche.defeated;
-                                clicked => root.lose-game-cliche(index, true);
+                                enabled: cliche.current-dice < 255;
+                                clicked => root.adjust-game-cliche(index, true);
+                            }
+                            if root.selected-game-cliche == index : Button {
+                                text: Translations.roll-cliche;
+                                height: 48px;
+                                primary: true;
+                                enabled: cliche.current-dice > 0;
+                                clicked => root.roll-selected-cliche();
                             }
                         }
                     }
                 }
-                if root.game-cliches.length == 0 : Text { text: Translations.no-cliches; }
+                if root.game-has-result : Rectangle {
+                    width: root.width - 32px;
+                    height: 84px;
+                    background: root.dark-theme ? #252b35 : #fffdf8;
+                    border-radius: 8px;
+                    VerticalLayout {
+                        padding: 8px;
+                        Text { text: Translations.roll-dice + ": " + root.game-result-dice; wrap: word-wrap; }
+                        Text { text: Translations.roll-sum + ": " + root.game-result-sum; }
+                    }
+                }
             }
         }
+    }
 
-        HorizontalLayout {
+    if root.screen == 6 : VerticalLayout {
+            x: 16px;
+            y: root.error-message == "" ? 12px : 72px;
+            width: parent.width - 32px;
+            height: parent.height - (root.error-message == "" ? 24px : 84px);
             spacing: 8px;
-            Button {
-                text: Translations.reset-lucky-shots;
-                height: 48px;
-                clicked => root.reset-lucky-shots();
+
+            Text { text: Translations.advancement-title; font-size: 22px; }
+            ScrollView {
+                height: parent.height - 68px;
+                VerticalLayout {
+                    spacing: 8px;
+                    Text { text: Translations.advancement-name; }
+                    LineEdit {
+                        text <=> root.advancement-name;
+                        height: 48px;
+                    }
+                    Text { text: Translations.advancement-mode; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Button {
+                            text: Translations.adventure-mode;
+                            height: 48px;
+                            primary: root.advancement-mode == 0;
+                            clicked => root.set-advancement-mode(0);
+                        }
+                        Button {
+                            text: Translations.mid-session-mode;
+                            height: 48px;
+                            primary: root.advancement-mode == 1;
+                            clicked => root.set-advancement-mode(1);
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Button {
+                            text: Translations.long-haul-mode;
+                            height: 48px;
+                            primary: root.advancement-mode == 2;
+                            clicked => root.set-advancement-mode(2);
+                        }
+                        Button {
+                            text: Translations.new-cliche-mode;
+                            height: 48px;
+                            primary: root.advancement-mode == 3;
+                            clicked => root.set-advancement-mode(3);
+                        }
+                    }
+                    if root.advancement-mode == 3 : LineEdit {
+                        text <=> root.new-cliche-name;
+                        placeholder-text: Translations.new-cliche-name;
+                        height: 48px;
+                    }
+                    Text {
+                        text: Translations.advancement-challenge-help;
+                        wrap: word-wrap;
+                        color: root.dark-theme ? #aeb9c7 : #675e52;
+                    }
+                    for cliche[index] in root.advancement-cliches : Rectangle {
+                        width: root.width - 32px;
+                        height: 140px;
+                        background: root.dark-theme ? #252b35 : #fffdf8;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: root.dark-theme ? #394657 : #d5cec2;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: cliche.name + " (" + cliche.dice + ")";
+                                    vertical-alignment: center;
+                                }
+                                Button {
+                                    text: cliche.challenged
+                                        ? Translations.advancement-challenged
+                                        : Translations.mark-challenged;
+                                    height: 48px;
+                                    clicked => root.toggle-advancement-challenge(index);
+                                }
+                            }
+                            Button {
+                                text: Translations.roll-advancement;
+                                height: 48px;
+                                enabled: cliche.challenged;
+                                primary: true;
+                                clicked => root.roll-advancement(index);
+                            }
+                            if cliche.result != "" : Text {
+                                text: cliche.result;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Text { text: Translations.advancement-history; font-size: 20px; }
+                    if root.advancement-history.length == 0 : Text {
+                        text: Translations.no-advancements;
+                    }
+                    for record in root.advancement-history : Rectangle {
+                        width: root.width - 32px;
+                        height: 88px;
+                        background: root.dark-theme ? #252b35 : #fffdf8;
+                        border-radius: 8px;
+                        VerticalLayout {
+                            padding: 8px;
+                            Text {
+                                text: record.cliche-name + ": " + record.previous-dice + " → " + record.new-dice;
+                            }
+                            Text {
+                                text: record.adventure + " — "
+                                    + Translations.advancement-mode-name(record.mode)
+                                    + " — " + record.results;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
             }
             Button {
-                text: Translations.back-to-character;
-                height: 48px;
-                clicked => { root.screen = 2; }
-            }
+            text: Translations.back-to-character;
+            height: 48px;
+            clicked => { root.screen = 2; }
         }
     }
 

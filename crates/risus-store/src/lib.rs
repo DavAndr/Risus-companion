@@ -15,6 +15,8 @@ pub trait CharacterRepository {
     fn get(&self, id: CharacterId) -> Result<Character, StoreError>;
     fn save(&self, character: &Character) -> Result<(), StoreError>;
     fn delete(&self, id: CharacterId) -> Result<(), StoreError>;
+    fn export_json(&self, id: CharacterId) -> Result<Vec<u8>, StoreError>;
+    fn import_json(&self, contents: &[u8]) -> Result<Character, StoreError>;
 }
 
 pub trait DraftRepository {
@@ -69,20 +71,34 @@ impl JsonCharacterRepository {
             path: path.to_path_buf(),
             source,
         })?;
-        let character: Character =
+        let mut character: Character =
             serde_json::from_slice(&contents).map_err(|source| StoreError::InvalidJson {
                 path: path.to_path_buf(),
                 source,
             })?;
-        if character.schema_version != CHARACTER_SCHEMA_VERSION {
-            return Err(StoreError::UnsupportedSchemaVersion {
-                path: path.to_path_buf(),
-                actual: character.schema_version,
-                supported: CHARACTER_SCHEMA_VERSION,
-            });
-        }
+        migrate_character(&mut character, path)?;
         Ok(character)
     }
+
+    fn deserialize_import(&self, contents: &[u8]) -> Result<Character, StoreError> {
+        let mut character: Character = serde_json::from_slice(contents)
+            .map_err(|source| StoreError::InvalidImportJson { source })?;
+        migrate_character(&mut character, Path::new("importación JSON"))?;
+        Ok(character)
+    }
+}
+
+fn migrate_character(character: &mut Character, path: &Path) -> Result<(), StoreError> {
+    if character.schema_version == 1 {
+        character.schema_version = CHARACTER_SCHEMA_VERSION;
+    } else if character.schema_version != CHARACTER_SCHEMA_VERSION {
+        return Err(StoreError::UnsupportedSchemaVersion {
+            path: path.to_path_buf(),
+            actual: character.schema_version,
+            supported: CHARACTER_SCHEMA_VERSION,
+        });
+    }
+    Ok(())
 }
 
 impl DraftRepository for JsonCharacterRepository {
@@ -284,6 +300,18 @@ impl CharacterRepository for JsonCharacterRepository {
             }
         })
     }
+
+    fn export_json(&self, id: CharacterId) -> Result<Vec<u8>, StoreError> {
+        let character = self.get(id)?;
+        serde_json::to_vec_pretty(&character).map_err(|source| StoreError::Serialization {
+            path: self.character_path(id),
+            source,
+        })
+    }
+
+    fn import_json(&self, contents: &[u8]) -> Result<Character, StoreError> {
+        self.deserialize_import(contents)
+    }
 }
 
 fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), StoreError> {
@@ -332,6 +360,11 @@ pub enum StoreError {
     #[error("El archivo {path} no contiene un JSON de personaje válido: {source}")]
     InvalidJson {
         path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("El archivo importado no contiene un JSON de personaje válido: {source}")]
+    InvalidImportJson {
         #[source]
         source: serde_json::Error,
     },
@@ -520,6 +553,47 @@ mod tests {
             repository.get(character.id),
             Err(StoreError::UnsupportedSchemaVersion { .. })
         ));
+    }
+
+    #[test]
+    fn importing_a_version_one_character_migrates_it_and_initializes_history() {
+        let directory = tempdir().expect("directorio temporal");
+        let repository = JsonCharacterRepository::new(directory.path());
+        let json = br#"{"id":"00000000-0000-0000-0000-000000000001","schema_version":1,"name":"Aventurero","cliches":[],"hooks":[],"tale":null,"lucky_shots_dice":0,"lucky_shots_used":0}"#;
+
+        let character = repository.import_json(json).expect("importación válida");
+
+        assert_eq!(character.schema_version, CHARACTER_SCHEMA_VERSION);
+        assert!(character.advancement_history.is_empty());
+        assert_eq!(character.creation_budget, Some(10));
+    }
+
+    #[test]
+    fn character_json_export_and_import_round_trip() {
+        let directory = tempdir().expect("directorio temporal");
+        let repository = JsonCharacterRepository::new(directory.path());
+        let mut character = Character::new("Aventurero");
+        character
+            .advancement_history
+            .push(risus_core::AdvancementRecord {
+                adventure: "La torre".to_string(),
+                cliche_name: "Vikingo".to_string(),
+                previous_dice: 3,
+                new_dice: 4,
+                results: vec![2, 4, 6],
+                mode: risus_core::AdvancementMode::Adventure,
+            });
+        repository.save(&character).expect("guardar personaje");
+
+        let exported = repository
+            .export_json(character.id)
+            .expect("exportar personaje");
+        assert_eq!(
+            repository
+                .import_json(&exported)
+                .expect("importar personaje"),
+            character
+        );
     }
 
     #[test]

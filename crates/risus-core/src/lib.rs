@@ -1,17 +1,17 @@
 #![forbid(unsafe_code)]
 
+mod advancement;
 mod character;
 mod game;
 mod settings;
 mod validation;
 
+pub use advancement::{AdvancementError, advancement_roll_qualifies, apply_advancement};
 pub use character::{
-    CHARACTER_SCHEMA_VERSION, Character, CharacterId, Cliche, CreationSettings, RuleBudget,
+    AdvancementMode, AdvancementRecord, CHARACTER_SCHEMA_VERSION, Character, CharacterId, Cliche,
+    CreationSettings, RuleBudget,
 };
-pub use game::{
-    GameError, RollOutcome, combat_dice_lost, evaluate_roll, pump_dice_lost, pumped_dice_count,
-    roll_d6,
-};
+pub use game::{GameError, roll_d6};
 pub use settings::AppSettings;
 pub use validation::{Severity, ValidationCode, ValidationIssue, validate_character};
 

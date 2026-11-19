@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const CHARACTER_SCHEMA_VERSION: u32 = 1;
+pub const CHARACTER_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -85,6 +85,27 @@ pub struct Character {
     pub tale: Option<String>,
     pub lucky_shots_dice: u16,
     pub lucky_shots_used: u32,
+    #[serde(default)]
+    pub advancement_history: Vec<AdvancementRecord>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct AdvancementRecord {
+    pub adventure: String,
+    pub cliche_name: String,
+    pub previous_dice: u8,
+    pub new_dice: u8,
+    pub results: Vec<u8>,
+    pub mode: AdvancementMode,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdvancementMode {
+    Adventure,
+    MidSession,
+    LongHaul,
+    NewCliche,
 }
 
 impl Character {
@@ -99,6 +120,7 @@ impl Character {
             tale: None,
             lucky_shots_dice: 0,
             lucky_shots_used: 0,
+            advancement_history: Vec::new(),
         }
     }
 
