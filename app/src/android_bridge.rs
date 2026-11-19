@@ -1,4 +1,6 @@
 use std::{
+    cell::RefCell,
+    collections::VecDeque,
     mem::ManuallyDrop,
     sync::{Mutex, OnceLock},
 };
@@ -13,15 +15,18 @@ use slint::android::AndroidApp;
 const MAX_IMPORT_SIZE: usize = 5 * 1024 * 1024;
 
 static ANDROID_APP: OnceLock<Mutex<Option<AndroidApp>>> = OnceLock::new();
-static EVENTS: OnceLock<Mutex<Vec<BridgeEvent>>> = OnceLock::new();
+static EVENT_BUFFER: OnceLock<Mutex<VecDeque<BridgeEvent>>> = OnceLock::new();
 
-#[derive(Debug)]
+thread_local! {
+    static EVENT_SINK: RefCell<Option<Box<dyn Fn(BridgeEvent)>>> = const { RefCell::new(None) };
+}
+
+#[derive(Clone, Debug)]
 pub enum BridgeEvent {
     Imported(Result<Vec<u8>, String>),
     ImportCancelled,
     Exported(Result<(), String>),
     ExportCancelled,
-    Failure(String),
 }
 
 pub fn initialize(app: AndroidApp) -> Result<(), String> {
@@ -62,22 +67,45 @@ pub fn request_export(path: &str, filename: &str, share: bool) -> Result<(), Str
     })
 }
 
-pub fn take_events() -> Vec<BridgeEvent> {
-    let Some(events) = EVENTS.get() else {
-        return Vec::new();
-    };
-    let mut queue = match events.lock() {
-        Ok(queue) => queue,
-        Err(poisoned) => {
-            let mut queue = poisoned.into_inner();
-            queue.push(BridgeEvent::Failure(
-                "Se recuperó la cola de eventos del puente Android.".to_string(),
-            ));
-            events.clear_poison();
-            queue
+pub fn set_event_sink(handler: impl Fn(BridgeEvent) + 'static) {
+    EVENT_SINK.with(|sink| {
+        *sink.borrow_mut() = Some(Box::new(handler));
+    });
+    drain_event_buffer();
+}
+
+fn dispatch_event(event: BridgeEvent) {
+    let delivered = EVENT_SINK.with(|sink| {
+        if let Some(handler) = sink.borrow().as_ref() {
+            handler(event.clone());
+            true
+        } else {
+            false
         }
-    };
-    std::mem::take(&mut *queue)
+    });
+    if !delivered {
+        buffer_event(event);
+    }
+}
+
+fn drain_event_buffer() {
+    loop {
+        let event = EVENT_BUFFER
+            .get()
+            .and_then(|buffer| buffer.lock().ok().and_then(|mut queue| queue.pop_front()));
+        let Some(event) = event else {
+            break;
+        };
+        dispatch_event(event);
+    }
+}
+
+fn buffer_event(event: BridgeEvent) {
+    let buffer = EVENT_BUFFER.get_or_init(|| Mutex::new(VecDeque::new()));
+    match buffer.lock() {
+        Ok(mut queue) => queue.push_back(event),
+        Err(poisoned) => poisoned.into_inner().push_back(event),
+    }
 }
 
 fn with_activity<T>(
@@ -102,17 +130,13 @@ fn with_activity<T>(
 }
 
 fn push_event(event: BridgeEvent) {
-    let events = EVENTS.get_or_init(|| Mutex::new(Vec::new()));
-    match events.lock() {
-        Ok(mut queue) => queue.push(event),
-        Err(poisoned) => {
-            let mut queue = poisoned.into_inner();
-            queue.push(BridgeEvent::Failure(
-                "Se recuperó la cola de eventos del puente Android.".to_string(),
-            ));
-            queue.push(event);
-            events.clear_poison();
-        }
+    if slint::invoke_from_event_loop({
+        let event = event.clone();
+        move || dispatch_event(event)
+    })
+    .is_err()
+    {
+        buffer_event(event);
     }
 }
 

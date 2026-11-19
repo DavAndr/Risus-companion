@@ -35,3 +35,10 @@
 - Decisiones: se añadió durabilidad `Full`/`Fast`; el borrador usa un temporizador de 750 ms y `DraftSaver` centraliza flush/cancel.
 - Desvíos: ninguno.
 - Pendientes manuales: verificar en uso que el debounce no pierde cambios al salir.
+
+## Paso 3
+
+- Estado: completado
+- Decisiones: se eliminó el polling Android de 200 ms; los eventos JNI pasan por `invoke_from_event_loop` y se respaldan en un buffer hasta registrar el sink.
+- Desvíos: ninguno.
+- Pendientes manuales: prueba manual en dispositivo de importar, exportar, compartir y errores SAF.

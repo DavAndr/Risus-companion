@@ -166,23 +166,15 @@ fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
     refresh_character_list(&window, &state.borrow().characters);
     connect_callbacks(&window, &state);
     #[cfg(target_os = "android")]
-    let _platform_event_timer = {
-        let timer = slint::Timer::default();
+    {
         let weak = window.as_weak();
         let state = Rc::clone(&state);
-        timer.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(200),
-            move || {
-                if let Some(window) = weak.upgrade() {
-                    for event in android_bridge::take_events() {
-                        handle_android_bridge_event(&window, &state, event);
-                    }
-                }
-            },
-        );
-        timer
-    };
+        android_bridge::set_event_sink(move |event| {
+            if let Some(window) = weak.upgrade() {
+                handle_android_bridge_event(&window, &state, event);
+            }
+        });
+    }
     if let Some(character) = recovered_draft {
         open_editor(&window, &state, character);
         state.borrow_mut().dirty = true;
@@ -1018,18 +1010,6 @@ fn handle_android_bridge_event(
                     &format!("No se pudo borrar el archivo temporal de exportación: {error}"),
                 );
             }
-        }
-        android_bridge::BridgeEvent::Failure(error) => {
-            let path = {
-                let mut state = state.borrow_mut();
-                state.io_pending = false;
-                state.pending_export_path.take()
-            };
-            let cleanup_error = path
-                .and_then(|path| fs::remove_file(path).err())
-                .map(|error| format!(" No se pudo borrar el archivo temporal: {error}"))
-                .unwrap_or_default();
-            set_error(window, &format!("{error}{cleanup_error}"));
         }
     }
 }
