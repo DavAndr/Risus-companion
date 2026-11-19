@@ -1,0 +1,23 @@
+# Registro del refactor estructural
+
+- Fecha de inicio: 2026-11-19
+- Rama: `refactor/estructura`
+- Línea base: commit `4e6e020`
+- HEAD al iniciar el Paso 0: `0d01638430aebcce34cc354a0327472bdeb4dda2` (`main`, con un commit posterior de documentación)
+- Desvío de línea base: el requisito literal de que `git log -1` fuera `4e6e020` no se cumplía; el commit base sí era el ancestro inmediato y se creó la rama conservando el estado de trabajo.
+- Warnings de clippy antes del Paso 0: 0
+- Tests antes del Paso 0:
+  - `risus-companion-app`: 3
+  - `risus-core`: 26
+  - `risus-store`: 12
+  - binario `risus-companion`: 0
+  - doc-tests: 0
+- Android: la comprobación `aarch64-linux-android --lib` pasó.
+
+## Paso 0
+
+- Estado: completado
+- Decisiones: se agregaron fixtures y pruebas de compatibilidad; se añadió el límite mínimo de importación de 5 MiB y el error `ImportedFileTooLarge` requerido por la caracterización.
+- Desvíos: `main` tenía un commit posterior a `4e6e020`; se preservó y se creó `refactor/estructura` desde el estado actual.
+- Pendientes manuales: ninguno.
+- Verificación final: `cargo fmt --check` pasó; se ejecutaron las pruebas de workspace y las 5 pruebas nuevas de compatibilidad.

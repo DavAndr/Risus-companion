@@ -1,0 +1,28 @@
+{
+  "id": "00000000-0000-0000-0000-000000000002",
+  "schema_version": 2,
+  "name": "Maga",
+  "creation_budget": 12,
+  "cliches": [
+    {
+      "name": "Hechicera",
+      "dice": 4,
+      "double_pump": true,
+      "tools": "Bastón"
+    }
+  ],
+  "hooks": ["Curiosa"],
+  "tale": "Explora antiguas ruinas",
+  "lucky_shots_dice": 2,
+  "lucky_shots_used": 1,
+  "advancement_history": [
+    {
+      "adventure": "La torre",
+      "cliche_name": "Hechicera",
+      "previous_dice": 3,
+      "new_dice": 4,
+      "results": [2, 4, 6],
+      "mode": "adventure"
+    }
+  ]
+}

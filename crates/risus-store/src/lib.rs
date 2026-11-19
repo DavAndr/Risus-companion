@@ -81,6 +81,14 @@ impl JsonCharacterRepository {
     }
 
     fn deserialize_import(&self, contents: &[u8]) -> Result<Character, StoreError> {
+        const MAX_IMPORT_SIZE: usize = 5 * 1024 * 1024;
+        if contents.len() > MAX_IMPORT_SIZE {
+            return Err(StoreError::ImportedFileTooLarge {
+                actual: contents.len(),
+                maximum: MAX_IMPORT_SIZE,
+            });
+        }
+
         let mut character: Character = serde_json::from_slice(contents)
             .map_err(|source| StoreError::InvalidImportJson { source })?;
         migrate_character(&mut character, Path::new("importación JSON"))?;
@@ -399,6 +407,8 @@ pub enum StoreError {
     },
     #[error("No existe la ficha con identificador {id}")]
     NotFound { id: CharacterId },
+    #[error("El archivo importado ocupa {actual} bytes; el máximo permitido es {maximum} bytes")]
+    ImportedFileTooLarge { actual: usize, maximum: usize },
 }
 
 #[cfg(test)]

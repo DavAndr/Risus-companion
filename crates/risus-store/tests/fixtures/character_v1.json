@@ -1,0 +1,17 @@
+{
+  "id": "00000000-0000-0000-0000-000000000001",
+  "schema_version": 1,
+  "name": "Aventurero",
+  "cliches": [
+    {
+      "name": "Guerrero",
+      "dice": 3,
+      "double_pump": false,
+      "tools": "Espada"
+    }
+  ],
+  "hooks": ["Leal"],
+  "tale": "Busca una reliquia",
+  "lucky_shots_dice": 1,
+  "lucky_shots_used": 2
+}
