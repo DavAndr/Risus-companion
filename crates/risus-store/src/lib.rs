@@ -46,6 +46,12 @@ pub trait CharacterStorage: CharacterRepository + DraftRepository + SettingsRepo
 
 impl<T: CharacterRepository + DraftRepository + SettingsRepository> CharacterStorage for T {}
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Durability {
+    Full,
+    Fast,
+}
+
 #[derive(Debug)]
 pub struct JsonCharacterRepository {
     app_data_dir: PathBuf,
@@ -158,7 +164,7 @@ impl DraftRepository for JsonCharacterRepository {
                 path: path.clone(),
                 source,
             })?;
-        write_atomic(&path, &contents)
+        write_atomic(&path, &contents, Durability::Fast)
     }
 
     fn delete_draft(&self, id: CharacterId) -> Result<bool, StoreError> {
@@ -228,7 +234,7 @@ impl SettingsRepository for JsonCharacterRepository {
                 path: path.clone(),
                 source,
             })?;
-        write_atomic(&path, &contents)
+        write_atomic(&path, &contents, Durability::Full)
     }
 }
 
@@ -326,7 +332,7 @@ impl CharacterRepository for JsonCharacterRepository {
                 path: path.clone(),
                 source,
             })?;
-        write_atomic(&path, &contents)
+        write_atomic(&path, &contents, Durability::Full)
     }
 
     fn delete(&self, id: CharacterId) -> Result<(), StoreError> {
@@ -357,7 +363,7 @@ impl CharacterRepository for JsonCharacterRepository {
     }
 }
 
-fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), StoreError> {
+fn write_atomic(path: &Path, contents: &[u8], durability: Durability) -> Result<(), StoreError> {
     let temp_path = path.with_extension(format!("{}.tmp", Uuid::new_v4()));
 
     let write_result = (|| {
@@ -366,7 +372,9 @@ fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), StoreError> {
             .create_new(true)
             .open(&temp_path)?;
         file.write_all(contents)?;
-        file.sync_all()?;
+        if durability == Durability::Full {
+            file.sync_all()?;
+        }
         drop(file);
         fs::rename(&temp_path, path)?;
         Ok::<(), io::Error>(())

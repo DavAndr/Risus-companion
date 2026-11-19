@@ -28,3 +28,10 @@
 - Decisiones: `CharacterRepository::list` ahora devuelve personajes válidos y omitidos; el arranque usa valores predeterminados para borrador/ajustes corruptos y muestra una advertencia global resumida.
 - Desvíos: ninguno.
 - Pendientes manuales: ninguno.
+
+## Paso 2
+
+- Estado: completado
+- Decisiones: se añadió durabilidad `Full`/`Fast`; el borrador usa un temporizador de 750 ms y `DraftSaver` centraliza flush/cancel.
+- Desvíos: ninguno.
+- Pendientes manuales: verificar en uso que el debounce no pierde cambios al salir.

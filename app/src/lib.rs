@@ -11,7 +11,7 @@ use risus_core::{
     AdvancementError, AdvancementMode, AppSettings, Character, CharacterId, Cliche, Severity,
     apply_advancement, roll_d6, validate_character,
 };
-use risus_store::{CharacterStorage, JsonCharacterRepository};
+use risus_store::{CharacterStorage, JsonCharacterRepository, StoreError};
 use slint::{ModelRc, VecModel};
 
 #[cfg(target_os = "android")]
@@ -19,8 +19,51 @@ mod android_bridge;
 
 slint::include_modules!();
 
+struct DraftSaver {
+    repository: Rc<dyn CharacterStorage>,
+    pending: Option<Character>,
+    timer: slint::Timer,
+}
+
+impl DraftSaver {
+    fn new(repository: Rc<dyn CharacterStorage>) -> Self {
+        Self {
+            repository,
+            pending: None,
+            timer: slint::Timer::default(),
+        }
+    }
+
+    fn mark_changed(&mut self, character: Character) {
+        self.pending = Some(character.clone());
+        self.timer.stop();
+        let repository = Rc::clone(&self.repository);
+        self.timer.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(750),
+            move || {
+                let _ = repository.save_draft(&character);
+            },
+        );
+    }
+
+    fn flush(&mut self) -> Result<(), StoreError> {
+        let Some(character) = self.pending.take() else {
+            return Ok(());
+        };
+        self.timer.stop();
+        self.repository.save_draft(&character)
+    }
+
+    fn cancel(&mut self) {
+        self.pending = None;
+        self.timer.stop();
+    }
+}
+
 struct AppState {
     repository: Rc<dyn CharacterStorage>,
+    draft_saver: DraftSaver,
     #[cfg(target_os = "android")]
     app_data_dir: PathBuf,
     characters: Vec<Character>,
@@ -74,8 +117,10 @@ fn load_initial_state(storage: Rc<dyn CharacterStorage>) -> (AppState, Vec<Strin
         }
     };
 
+    let draft_saver = DraftSaver::new(Rc::clone(&storage));
     let state = AppState {
         repository: storage,
+        draft_saver,
         #[cfg(target_os = "android")]
         app_data_dir: PathBuf::new(),
         characters: listing.characters,
@@ -320,8 +365,13 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         window.on_cancel_editing(move || {
             if let Some(window) = weak.upgrade() {
                 if window.get_screen() == 1 && state.borrow().dirty {
+                    if let Err(error) = state.borrow_mut().draft_saver.flush() {
+                        set_error(&window, &error.to_string());
+                        return;
+                    }
                     window.set_show_unsaved_confirmation(true);
                 } else {
+                    state.borrow_mut().draft_saver.cancel();
                     if let Some(character) = state.borrow().draft.as_ref()
                         && let Err(error) = state.borrow().repository.delete_draft(character.id)
                     {
@@ -343,6 +393,7 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         let state = Rc::clone(state);
         window.on_discard_changes(move || {
             if let Some(window) = weak.upgrade() {
+                state.borrow_mut().draft_saver.cancel();
                 if let Some(character) = state.borrow().draft.as_ref()
                     && let Err(error) = state.borrow().repository.delete_draft(character.id)
                 {
@@ -669,8 +720,13 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
             }
             if window.get_screen() == 1 {
                 if state.borrow().dirty {
+                    if let Err(error) = state.borrow_mut().draft_saver.flush() {
+                        set_error(&window, &error.to_string());
+                        return slint::CloseRequestResponse::KeepWindowShown;
+                    }
                     window.set_show_unsaved_confirmation(true);
                 } else {
+                    state.borrow_mut().draft_saver.cancel();
                     if let Some(character) = state.borrow().draft.as_ref()
                         && let Err(error) = state.borrow().repository.delete_draft(character.id)
                     {
@@ -685,6 +741,10 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
             }
             if window.get_screen() != 0 {
                 window.set_screen(0);
+                return slint::CloseRequestResponse::KeepWindowShown;
+            }
+            if let Err(error) = state.borrow_mut().draft_saver.flush() {
+                set_error(&window, &error.to_string());
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
             slint::CloseRequestResponse::HideWindow
@@ -1538,6 +1598,10 @@ fn delete_character(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>
 }
 
 fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    if let Err(error) = state.borrow_mut().draft_saver.flush() {
+        set_error(window, &error.to_string());
+        return;
+    }
     update_draft_from_fields(window, state);
     if !update_creation_budget(window, state, window.get_character_budget().as_str()) {
         return;
@@ -1558,6 +1622,7 @@ fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     save_character_to_repository(window, state, character);
     refresh_character_list(window, &state.borrow().characters);
     if window.get_error_message().is_empty() {
+        state.borrow_mut().draft_saver.cancel();
         let repository = Rc::clone(&state.borrow().repository);
         if let Err(error) = repository.delete_draft(id) {
             set_error(window, &error.to_string());
@@ -1600,15 +1665,12 @@ fn save_character_to_repository(
     window.set_error_message("".into());
 }
 
-fn persist_current_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
-    let (repository, draft) = {
-        let state = state.borrow();
-        (Rc::clone(&state.repository), state.draft.clone())
-    };
-    if let Some(draft) = draft
-        && let Err(error) = repository.save_draft(&draft)
-    {
-        set_error(window, &error.to_string());
+fn persist_current_draft(_window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
+    let draft = state.borrow().draft.clone();
+    if let Some(draft) = draft {
+        state.borrow_mut().draft_saver.mark_changed(draft);
+    } else {
+        state.borrow_mut().draft_saver.cancel();
     }
 }
 
@@ -1955,7 +2017,7 @@ pub fn android_main(app: slint::android::AndroidApp) {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
+    use std::{cell::RefCell, rc::Rc};
 
     use risus_core::{AppSettings, Character};
     use risus_store::{
@@ -1963,11 +2025,14 @@ mod tests {
         SettingsRepository, StoreError,
     };
 
-    use super::{filter_ascii_digits, load_initial_state, next_game_dice, to_slint_int};
+    use super::{
+        DraftSaver, filter_ascii_digits, load_initial_state, next_game_dice, to_slint_int,
+    };
 
     struct FakeStorage {
         draft_error: bool,
         settings_error: bool,
+        save_count: Rc<RefCell<usize>>,
     }
 
     impl CharacterRepository for FakeStorage {
@@ -2007,6 +2072,7 @@ mod tests {
             }
         }
         fn save_draft(&self, _character: &Character) -> Result<(), StoreError> {
+            *self.save_count.borrow_mut() += 1;
             Ok(())
         }
         fn delete_draft(&self, _id: risus_core::CharacterId) -> Result<bool, StoreError> {
@@ -2057,6 +2123,7 @@ mod tests {
         let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
             draft_error: false,
             settings_error: true,
+            save_count: Rc::new(RefCell::new(0)),
         });
         let (state, warnings) = load_initial_state(storage);
         assert_eq!(state.settings, AppSettings::default());
@@ -2068,10 +2135,33 @@ mod tests {
     }
 
     #[test]
+    fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
+        let count = Rc::new(RefCell::new(0));
+        let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+            draft_error: false,
+            settings_error: false,
+            save_count: Rc::clone(&count),
+        });
+        let mut saver = DraftSaver::new(storage);
+        for index in 0..5 {
+            saver.mark_changed(Character::new(format!("Borrador {index}")));
+        }
+        assert_eq!(*count.borrow(), 0);
+        saver.flush().expect("flush de borrador");
+        assert_eq!(*count.borrow(), 1);
+
+        saver.mark_changed(Character::new("Cancelado"));
+        saver.cancel();
+        saver.flush().expect("flush cancelado");
+        assert_eq!(*count.borrow(), 1);
+    }
+
+    #[test]
     fn initial_state_drops_corrupt_draft_with_warning() {
         let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
             draft_error: true,
             settings_error: false,
+            save_count: Rc::new(RefCell::new(0)),
         });
         let (state, warnings) = load_initial_state(storage);
         assert!(state.draft.is_none());
