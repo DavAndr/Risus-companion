@@ -1,4 +1,15 @@
 use rand::Rng;
+
+pub const MIN_SCENE_DICE: u8 = 0;
+pub const MAX_SCENE_DICE: u8 = u8::MAX;
+
+pub fn adjust_scene_dice(current: u8, delta: i8) -> u8 {
+    if delta < 0 {
+        current.saturating_sub(delta.unsigned_abs())
+    } else {
+        current.saturating_add(delta.unsigned_abs())
+    }
+}
 use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
@@ -18,7 +29,7 @@ pub fn roll_d6(dice_count: u16) -> Result<Vec<u8>, GameError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{GameError, roll_d6};
+    use super::{GameError, adjust_scene_dice, roll_d6};
 
     #[test]
     fn random_roll_produces_the_requested_number_of_six_sided_dice() {
@@ -26,6 +37,15 @@ mod tests {
 
         assert_eq!(dice.len(), 20);
         assert!(dice.iter().all(|die| (1..=6).contains(die)));
+    }
+
+    #[test]
+    fn scene_dice_adjustments_saturate_at_both_limits() {
+        assert_eq!(adjust_scene_dice(0, -1), 0);
+        assert_eq!(adjust_scene_dice(3, -1), 2);
+        assert_eq!(adjust_scene_dice(3, 1), 4);
+        assert_eq!(adjust_scene_dice(u8::MAX, 1), u8::MAX);
+        assert_eq!(adjust_scene_dice(u8::MAX, -1), 254);
     }
 
     #[test]

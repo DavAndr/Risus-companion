@@ -42,3 +42,10 @@
 - Decisiones: se eliminó el polling Android de 200 ms; los eventos JNI pasan por `invoke_from_event_loop` y se respaldan en un buffer hasta registrar el sink.
 - Desvíos: ninguno.
 - Pendientes manuales: prueba manual en dispositivo de importar, exportar, compartir y errores SAF.
+
+## Paso 4
+
+- Estado: completado
+- Decisiones: los límites y ajustes de dados de escena viven en `risus-core::game`; la app solo adapta índices y estado Slint.
+- Desvíos: el botón de tirar ya tenía deshabilitación para cero dados; se conserva esa defensa visual.
+- Pendientes manuales: ninguno.

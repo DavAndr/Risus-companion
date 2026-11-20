@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use directories::ProjectDirs;
 use risus_core::{
     AdvancementError, AdvancementMode, AppSettings, Character, CharacterId, Cliche, Severity,
-    apply_advancement, roll_d6, validate_character,
+    adjust_scene_dice, apply_advancement, roll_d6, validate_character,
 };
 use risus_store::{CharacterStorage, JsonCharacterRepository, StoreError};
 use slint::{ModelRc, VecModel};
@@ -1378,8 +1378,8 @@ fn adjust_game_cliche(
             set_error(window, "No se encontró el cliché seleccionado.");
             return;
         };
-        let next_dice = next_game_dice(*current_dice, increase);
-        let Some(next_dice) = next_dice else {
+        let next_dice = adjust_scene_dice(*current_dice, if increase { 1 } else { -1 });
+        if next_dice == *current_dice {
             set_error(
                 window,
                 if increase {
@@ -1420,14 +1420,6 @@ fn roll_selected_cliche(window: &MainWindow, state: &Rc<std::cell::RefCell<AppSt
             show_roll_outcome(window, dice);
         }
         Err(error) => set_error(window, &error.to_string()),
-    }
-}
-
-fn next_game_dice(current: u8, increase: bool) -> Option<u8> {
-    if increase {
-        current.checked_add(1)
-    } else {
-        current.checked_sub(1)
     }
 }
 
@@ -2006,7 +1998,7 @@ mod tests {
     };
 
     use super::{
-        DraftSaver, filter_ascii_digits, load_initial_state, next_game_dice, to_slint_int,
+        DraftSaver, adjust_scene_dice, filter_ascii_digits, load_initial_state, to_slint_int,
     };
 
     struct FakeStorage {
@@ -2092,10 +2084,10 @@ mod tests {
 
     #[test]
     fn game_dice_adjust_by_exactly_one_and_stay_within_bounds() {
-        assert_eq!(next_game_dice(3, true), Some(4));
-        assert_eq!(next_game_dice(3, false), Some(2));
-        assert_eq!(next_game_dice(0, false), None);
-        assert_eq!(next_game_dice(u8::MAX, true), None);
+        assert_eq!(adjust_scene_dice(3, 1), 4);
+        assert_eq!(adjust_scene_dice(3, -1), 2);
+        assert_eq!(adjust_scene_dice(0, -1), 0);
+        assert_eq!(adjust_scene_dice(u8::MAX, 1), u8::MAX);
     }
 
     #[test]

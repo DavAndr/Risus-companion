@@ -11,7 +11,7 @@ pub use character::{
     AdvancementMode, AdvancementRecord, CHARACTER_SCHEMA_VERSION, Character, CharacterId, Cliche,
     CreationSettings, RuleBudget,
 };
-pub use game::{GameError, roll_d6};
+pub use game::{GameError, MAX_SCENE_DICE, MIN_SCENE_DICE, adjust_scene_dice, roll_d6};
 pub use settings::AppSettings;
 pub use validation::{Severity, ValidationCode, ValidationIssue, validate_character};
 
