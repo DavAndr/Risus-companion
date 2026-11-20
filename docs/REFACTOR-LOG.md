@@ -105,3 +105,10 @@
 - Decisiones: se creó `CharacterLibrary` como caché privado sobre `CharacterStorage`, con operaciones de guardar, borrar, duplicar, importar y buscar.
 - Desvíos: las llamadas existentes aún usan el caché legado mientras migran a la biblioteca.
 - Pendientes manuales: ninguno.
+
+## Paso 18
+
+- Estado: completado
+- Decisiones: se declararon globals Slint por área y se conectaron sus callbacks desde Rust; `MainWindow` conserva solo confirmaciones compartidas, error global y navegación cerrada.
+- Desvíos: el conteo anterior aproximado era 40 callbacks en `MainWindow`; quedó en 5 callbacks compartidos.
+- Pendientes manuales: ninguna.

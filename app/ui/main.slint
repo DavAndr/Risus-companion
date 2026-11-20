@@ -3,6 +3,63 @@ import { Theme } from "theme.slint";
 import { ClicheItem, ClicheEditor } from "components/cliche_editor.slint";
 import { Button, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 
+export global ListLogic {
+    callback search-changed(string);
+    callback create-character();
+    callback open-character(string);
+    callback duplicate-character(string);
+    callback request-delete(string);
+}
+
+export global EditorLogic {
+    callback draft-changed();
+    callback creation-budget-changed(string);
+    callback cliche-name-changed(int, string);
+    callback cliche-tools-changed(int, string);
+    callback cliche-dice-changed(int, int);
+    callback cliche-double-pump-changed(int);
+    callback add-cliche();
+    callback move-cliche(int, int);
+    callback remove-cliche(int);
+    callback hook-changed(int, string);
+    callback remove-hook(int);
+    callback add-hook();
+    callback add-lucky-shot-die();
+    callback remove-lucky-shot-die();
+    callback save-character();
+    callback cancel-editing();
+}
+
+export global SheetLogic {
+    callback edit-character();
+    callback open-advancement();
+    callback open-game-tools();
+    callback export-character(bool);
+    callback back-to-main();
+}
+
+export global GameLogic {
+    callback select-game-cliche(int);
+    callback adjust-game-cliche(int, bool);
+    callback roll-selected-cliche();
+}
+
+export global AdvancementLogic {
+    callback set-advancement-mode(int);
+    callback toggle-advancement-challenge(int);
+    callback roll-advancement(int);
+}
+
+export global SettingsLogic {
+    callback open-settings();
+    callback save-settings();
+}
+
+export global TransferLogic {
+    callback import-character();
+    callback export-character(bool);
+}
+
 export enum Screen {
     list,
     editor,
@@ -106,46 +163,11 @@ export component MainWindow inherits Window {
     in-out property <string> pending-delete-id: "";
     in-out property <string> selected-character-id: "";
 
-    callback create-character();
-    callback open-character(string);
-    callback edit-character();
-    callback duplicate-character(string);
-    callback request-delete(string);
-    callback confirm-delete();
-    callback cancel-delete();
-    callback save-character();
-    callback cancel-editing();
     callback discard-changes();
     callback keep-editing();
-    callback search-changed(string);
-    callback import-character();
-    callback export-character(bool);
-    callback open-advancement();
-    callback set-advancement-mode(int);
-    callback toggle-advancement-challenge(int);
-    callback roll-advancement(int);
-    callback draft-changed();
-    callback creation-budget-changed(string);
-    callback cliche-name-changed(int, string);
-    callback cliche-tools-changed(int, string);
-    callback cliche-dice-changed(int, int);
-    callback cliche-double-pump-changed(int);
-    callback add-cliche();
-    callback move-cliche(int, int);
-    callback remove-cliche(int);
-    callback hook-changed(int, string);
-    callback remove-hook(int);
-    callback add-hook();
-    callback add-lucky-shot-die();
-    callback remove-lucky-shot-die();
+    callback confirm-delete();
+    callback cancel-delete();
     callback dismiss-error();
-    callback open-settings();
-    callback save-settings();
-    callback back-to-main();
-    callback open-game-tools();
-    callback select-game-cliche(int);
-    callback adjust-game-cliche(int, bool);
-    callback roll-selected-cliche();
 
     if root.error-message != "" : Rectangle {
         x: 8px;
@@ -205,18 +227,18 @@ export component MainWindow inherits Window {
         LineEdit {
             text <=> root.search-query;
             height: Theme.touch-target;
-            edited => root.search-changed(self.text);
+            edited => ListLogic.search-changed(self.text);
         }
         Button {
             text: Translations.new-character;
             height: 52px;
             primary: true;
-            clicked => root.create-character();
+            clicked => ListLogic.create-character();
         }
         Button {
             text: Translations.import-character;
             height: 52px;
-            clicked => root.import-character();
+            clicked => TransferLogic.import-character();
         }
         if root.status-message != "" : Text {
             text: root.status-message;
@@ -231,7 +253,7 @@ export component MainWindow inherits Window {
         Button {
             text: Translations.settings-title;
             height: Theme.touch-target;
-            clicked => root.open-settings();
+            clicked => SettingsLogic.open-settings();
         }
 
         if root.characters.length == 0 : Text {
@@ -268,17 +290,17 @@ export component MainWindow inherits Window {
                         Button {
                             text: Translations.open-character;
                             height: Theme.touch-target;
-                            clicked => root.open-character(character.id);
+                            clicked => ListLogic.open-character(character.id);
                         }
                         Button {
                             text: Translations.duplicate-character;
                             height: Theme.touch-target;
-                            clicked => root.duplicate-character(character.id);
+                            clicked => ListLogic.duplicate-character(character.id);
                         }
                         Button {
                             text: Translations.delete-character;
                             height: Theme.touch-target;
-                            clicked => root.request-delete(character.id);
+                            clicked => ListLogic.request-delete(character.id);
                         }
                     }
                 }
@@ -304,13 +326,13 @@ export component MainWindow inherits Window {
                 LineEdit {
                     text <=> root.character-name;
                     height: Theme.touch-target;
-                    edited => root.draft-changed();
+                    edited => EditorLogic.draft-changed();
                 }
                 Text { text: Translations.tale-label; font-size: 20px; }
                 TextEdit {
                     text <=> root.character-tale;
                     height: 100px;
-                    edited => root.draft-changed();
+                    edited => EditorLogic.draft-changed();
                 }
 
                 Text { text: Translations.hooks-title; font-size: 20px; color: Theme.accent; }
@@ -319,38 +341,38 @@ export component MainWindow inherits Window {
                     LineEdit {
                         text: hook.value;
                         height: Theme.touch-target;
-                        edited => root.hook-changed(index, self.text);
+                        edited => EditorLogic.hook-changed(index, self.text);
                     }
                     Button {
                         text: Translations.remove;
                         width: 80px;
                         height: Theme.touch-target;
-                        clicked => root.remove-hook(index);
+                        clicked => EditorLogic.remove-hook(index);
                     }
                 }
                 Button {
                     text: Translations.add-hook;
                     height: 52px;
                     primary: true;
-                    clicked => root.add-hook();
+                    clicked => EditorLogic.add-hook();
                 }
 
                 Text { text: Translations.cliches-title; font-size: 20px; color: Theme.accent; }
                 for cliche[index] in root.cliches : ClicheEditor {
                     item: cliche;
                     item-index: index;
-                    cliche-name-changed(index, value) => root.cliche-name-changed(index, value);
-                    cliche-tools-changed(index, value) => root.cliche-tools-changed(index, value);
-                    cliche-dice-changed(index, value) => root.cliche-dice-changed(index, value);
-                    cliche-double-pump-changed(index) => root.cliche-double-pump-changed(index);
-                    move-requested(index, offset) => root.move-cliche(index, offset);
-                    remove-requested(index) => root.remove-cliche(index);
+                    cliche-name-changed(index, value) => EditorLogic.cliche-name-changed(index, value);
+                    cliche-tools-changed(index, value) => EditorLogic.cliche-tools-changed(index, value);
+                    cliche-dice-changed(index, value) => EditorLogic.cliche-dice-changed(index, value);
+                    cliche-double-pump-changed(index) => EditorLogic.cliche-double-pump-changed(index);
+                    move-requested(index, offset) => EditorLogic.move-cliche(index, offset);
+                    remove-requested(index) => EditorLogic.remove-cliche(index);
                 }
                 Button {
                     text: Translations.add-cliche;
                     height: 52px;
                     primary: true;
-                    clicked => root.add-cliche();
+                    clicked => EditorLogic.add-cliche();
                 }
 
                 Text { text: Translations.lucky-shots-label; font-size: 20px; color: Theme.accent; }
@@ -364,13 +386,13 @@ export component MainWindow inherits Window {
                         text: "-";
                         width: Theme.touch-target;
                         height: Theme.touch-target;
-                        clicked => root.remove-lucky-shot-die();
+                        clicked => EditorLogic.remove-lucky-shot-die();
                     }
                     Button {
                         text: "+";
                         width: Theme.touch-target;
                         height: Theme.touch-target;
-                        clicked => root.add-lucky-shot-die();
+                        clicked => EditorLogic.add-lucky-shot-die();
                     }
                 }
 
@@ -379,7 +401,7 @@ export component MainWindow inherits Window {
                     text <=> root.character-budget;
                     input-type: InputType.number;
                     height: Theme.touch-target;
-                    edited => root.creation-budget-changed(self.text);
+                    edited => EditorLogic.creation-budget-changed(self.text);
                 }
                 Text {
                     text: Translations.budget-label + ": " + root.budget-spent + " / " + root.budget-total;
@@ -415,13 +437,13 @@ export component MainWindow inherits Window {
             Button {
                 text: Translations.cancel-editing;
                 height: 52px;
-                clicked => root.cancel-editing();
+                clicked => EditorLogic.cancel-editing();
             }
             Button {
                 text: Translations.save-character;
                 height: 52px;
                 primary: true;
-                clicked => root.save-character();
+                clicked => EditorLogic.save-character();
             }
         }
     }
@@ -467,24 +489,24 @@ export component MainWindow inherits Window {
                 text: Translations.game-tools-title;
                 height: 52px;
                 primary: true;
-                clicked => root.open-game-tools();
+                clicked => SheetLogic.open-game-tools();
             }
             Button {
                 text: Translations.advancement-title;
                 height: 52px;
-                clicked => root.open-advancement();
+                clicked => SheetLogic.open-advancement();
             }
             HorizontalLayout {
                 spacing: Theme.spacing-small;
                 Button {
                     text: Translations.export-character;
                     height: 52px;
-                    clicked => root.export-character(false);
+                    clicked => TransferLogic.export-character(false);
                 }
                 Button {
                     text: Translations.share-character;
                     height: 52px;
-                    clicked => root.export-character(true);
+                    clicked => TransferLogic.export-character(true);
                 }
             }
             HorizontalLayout {
@@ -492,12 +514,12 @@ export component MainWindow inherits Window {
                 Button {
                     text: Translations.back-to-list;
                     height: 52px;
-                    clicked => root.cancel-editing();
+                    clicked => EditorLogic.cancel-editing();
                 }
                 Button {
                     text: Translations.edit-character;
                     height: 52px;
-                    clicked => root.edit-character();
+                    clicked => SheetLogic.edit-character();
                 }
             }
             HorizontalLayout {
@@ -505,12 +527,12 @@ export component MainWindow inherits Window {
                 Button {
                     text: Translations.duplicate-character;
                     height: 52px;
-                    clicked => root.duplicate-character(root.selected-character-id);
+                    clicked => ListLogic.duplicate-character(root.selected-character-id);
                 }
                 Button {
                     text: Translations.delete-character;
                     height: 52px;
-                    clicked => root.request-delete(root.selected-character-id);
+                    clicked => ListLogic.request-delete(root.selected-character-id);
                 }
             }
         }
@@ -579,13 +601,13 @@ export component MainWindow inherits Window {
             Button {
                 text: Translations.back-to-list;
                 height: 52px;
-                clicked => root.back-to-main();
+                clicked => SheetLogic.back-to-main();
             }
             Button {
                 text: Translations.save-settings;
                 height: 52px;
                 primary: true;
-                clicked => root.save-settings();
+                clicked => SettingsLogic.save-settings();
             }
         }
     }
@@ -626,7 +648,7 @@ export component MainWindow inherits Window {
                             Button {
                                 text: Translations.select-cliche;
                                 height: Theme.touch-target;
-                                clicked => root.select-game-cliche(index);
+                                clicked => GameLogic.select-game-cliche(index);
                             }
                         }
                         HorizontalLayout {
@@ -636,21 +658,21 @@ export component MainWindow inherits Window {
                                 width: 64px;
                                 height: Theme.touch-target;
                                 enabled: cliche.current-dice > 0;
-                                clicked => root.adjust-game-cliche(index, false);
+                                clicked => GameLogic.adjust-game-cliche(index, false);
                             }
                             Button {
                                 text: "+1";
                                 width: 64px;
                                 height: Theme.touch-target;
                                 enabled: cliche.current-dice < 255;
-                                clicked => root.adjust-game-cliche(index, true);
+                                clicked => GameLogic.adjust-game-cliche(index, true);
                             }
                             if root.selected-game-cliche == index : Button {
                                 text: Translations.roll-cliche;
                                 height: Theme.touch-target;
                                 primary: true;
                                 enabled: cliche.current-dice > 0;
-                                clicked => root.roll-selected-cliche();
+                                clicked => GameLogic.roll-selected-cliche();
                             }
                         }
                     }
@@ -694,13 +716,13 @@ export component MainWindow inherits Window {
                             text: Translations.adventure-mode;
                             height: Theme.touch-target;
                             primary: root.advancement-mode == 0;
-                            clicked => root.set-advancement-mode(0);
+                            clicked => AdvancementLogic.set-advancement-mode(0);
                         }
                         Button {
                             text: Translations.mid-session-mode;
                             height: Theme.touch-target;
                             primary: root.advancement-mode == 1;
-                            clicked => root.set-advancement-mode(1);
+                            clicked => AdvancementLogic.set-advancement-mode(1);
                         }
                     }
                     HorizontalLayout {
@@ -709,13 +731,13 @@ export component MainWindow inherits Window {
                             text: Translations.long-haul-mode;
                             height: Theme.touch-target;
                             primary: root.advancement-mode == 2;
-                            clicked => root.set-advancement-mode(2);
+                            clicked => AdvancementLogic.set-advancement-mode(2);
                         }
                         Button {
                             text: Translations.new-cliche-mode;
                             height: Theme.touch-target;
                             primary: root.advancement-mode == 3;
-                            clicked => root.set-advancement-mode(3);
+                            clicked => AdvancementLogic.set-advancement-mode(3);
                         }
                     }
                     if root.advancement-mode == 3 : LineEdit {
@@ -749,7 +771,7 @@ export component MainWindow inherits Window {
                                         ? Translations.advancement-challenged
                                         : Translations.mark-challenged;
                                     height: Theme.touch-target;
-                                    clicked => root.toggle-advancement-challenge(index);
+                                    clicked => AdvancementLogic.toggle-advancement-challenge(index);
                                 }
                             }
                             Button {
@@ -757,7 +779,7 @@ export component MainWindow inherits Window {
                                 height: Theme.touch-target;
                                 enabled: cliche.challenged;
                                 primary: true;
-                                clicked => root.roll-advancement(index);
+                                clicked => AdvancementLogic.roll-advancement(index);
                             }
                             if cliche.result != "" : Text {
                                 text: cliche.result;
@@ -856,7 +878,7 @@ export component MainWindow inherits Window {
                     text: Translations.save-character;
                     height: 52px;
                     primary: true;
-                    clicked => root.save-character();
+                    clicked => EditorLogic.save-character();
                 }
             }
         }
