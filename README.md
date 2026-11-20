@@ -11,11 +11,12 @@ escritorio y Android.
 - `minSdk` 24 (Android 7.0); el APK apunta a Android 17 (`targetSdk` 37) y
   debería ser instalable en Android 7.0 y versiones posteriores.
 
-Instalá el empaquetador Android y agregá el target ARM64:
+Instalá el empaquetador Android y agregá los targets ARM64 y x86_64 (este
+último sirve para emuladores x86_64):
 
 ```powershell
 cargo install cargo-apk --version 0.10.0
-rustup target add aarch64-linux-android
+rustup target add aarch64-linux-android x86_64-linux-android
 ```
 
 Configurá `ANDROID_HOME` para que apunte al SDK, `ANDROID_NDK_ROOT` a la versión
@@ -61,9 +62,44 @@ en un dispositivo conectado con depuración USB autorizada, usá:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Android.ps1 -Install
 ```
 
+El comando anterior genera la variante ARM64 para teléfonos y tablets ARM64.
+Para un emulador cuya ABI sea `x86_64`, generá e instalá la variante nativa:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Android.ps1 -Target x86_64-linux-android -Install
+```
+
+Ese APK queda en `target\android\risus-companion-x86_64.apk`. No uses el APK
+ARM64 en un emulador x86_64: dependería de la capa de traducción ARM del
+emulador.
+
 El backend Android de Slint usa `android-activity`; la entrada nativa es
 `android_main`. Para el detalle del backend y las variables de entorno, consultá
 la [documentación de Slint para Android](https://docs.slint.dev/latest/docs/rust/slint/android/).
+
+### Diagnóstico de problemas al iniciar en Android
+
+El APK incluye código Java para su actividad; el manifiesto debe declarar
+`hasCode=true`. Si la aplicación todavía no abre, conectá el dispositivo con
+depuración USB autorizada y, desde PowerShell, ejecutá:
+
+```powershell
+adb logcat -c
+adb shell monkey -p com.davandr.risuscompanion 1
+Start-Sleep -Seconds 5
+adb logcat -d -v threadtime |
+    Select-String -Pattern "risuscompanion|AndroidRuntime|FATAL EXCEPTION|ActivityTaskManager|NativeActivity|libc|DEBUG" |
+    Set-Content .\android-startup.log
+adb shell getprop ro.build.version.release
+adb shell getprop ro.build.version.sdk
+```
+
+Compartí `android-startup.log` y la versión de Android junto con el modelo del
+dispositivo. Revisá el archivo antes de enviarlo y quitá cualquier dato
+personal que no quieras compartir.
+
+Si el registro indica `ABI: 'x86_64'`, usá la variante x86_64 de los pasos
+anteriores; el APK ARM64 está destinado a dispositivos ARM64.
 
 ## Avances y archivos JSON
 

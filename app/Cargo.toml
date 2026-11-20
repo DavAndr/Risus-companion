@@ -33,6 +33,9 @@ slint-build = { version = "1.18.1", default-features = false, features = ["compa
 package = "com.davandr.risuscompanion"
 apk_name = "risus-companion"
 
+[package.metadata.android.application]
+has_code = true
+
 [package.metadata.android.sdk]
 min_sdk_version = 24
 target_sdk_version = 37

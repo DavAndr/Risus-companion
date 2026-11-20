@@ -1,10 +1,16 @@
 param(
+    [ValidateSet("aarch64-linux-android", "x86_64-linux-android")]
+    [string]$Target = "aarch64-linux-android",
     [switch]$Install
 )
 
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$target = "aarch64-linux-android"
+$target = $Target
+$abi = switch ($target) {
+    "aarch64-linux-android" { "arm64-v8a" }
+    "x86_64-linux-android" { "x86_64" }
+}
 $manifest = Join-Path $root "app\Cargo.toml"
 $source = Join-Path $root "app\android\src\com\davandr\risuscompanion\RisusActivity.java"
 $androidHome = $env:ANDROID_HOME
@@ -43,14 +49,29 @@ try {
         throw "Falló cargo apk build."
     }
 
-    $apk = @(
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $nativeLibraryEntry = "lib/$abi/librisus_companion_app.so"
+    $apk = $null
+    foreach ($candidate in @(
         (Join-Path $root "target\debug\apk\risus-companion.apk"),
         (Join-Path $root "target\$target\debug\apk\risus-companion.apk")
-    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($null -eq $apk) {
-        throw "cargo-apk no generó risus-companion.apk."
+    )) {
+        if (-not (Test-Path $candidate)) {
+            continue
+        }
+        $candidateZip = [System.IO.Compression.ZipFile]::OpenRead($candidate)
+        try {
+            if ($null -ne $candidateZip.GetEntry($nativeLibraryEntry)) {
+                $apk = Get-Item -LiteralPath $candidate
+                break
+            }
+        } finally {
+            $candidateZip.Dispose()
+        }
     }
-    $apk = Get-Item -LiteralPath $apk
+    if ($null -eq $apk) {
+        throw "cargo-apk no generó un APK con la biblioteca esperada: $nativeLibraryEntry."
+    }
 
     $temp = Join-Path $env:TEMP ("risus-android-" + [guid]::NewGuid().ToString("N"))
     $classes = Join-Path $temp "classes"
@@ -68,7 +89,6 @@ try {
             throw "Falló la generación de classes.dex."
         }
 
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
         $unsigned = Join-Path $temp "risus-companion-bridged.apk"
         $sourceZip = [System.IO.Compression.ZipFile]::OpenRead($apk.FullName)
         try {
@@ -119,7 +139,12 @@ try {
         }
         $outputDir = Join-Path $root "target\android"
         New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
-        $finalApk = Join-Path $outputDir "risus-companion.apk"
+        $apkName = if ($target -eq "aarch64-linux-android") {
+            "risus-companion.apk"
+        } else {
+            "risus-companion-x86_64.apk"
+        }
+        $finalApk = Join-Path $outputDir $apkName
         & $apksigner sign --ks $keystore --ks-key-alias androiddebugkey `
             --ks-pass pass:android --key-pass pass:android --out $finalApk $aligned
         if ($LASTEXITCODE -ne 0) {
@@ -137,7 +162,7 @@ try {
 }
 
 if ($Install) {
-    & adb install -r (Join-Path $root "target\android\risus-companion.apk")
+    & adb install -r $finalApk
     if ($LASTEXITCODE -ne 0) {
         throw "No se pudo instalar el APK en el dispositivo."
     }
