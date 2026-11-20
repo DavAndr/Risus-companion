@@ -10,6 +10,8 @@ use risus_core::{AppSettings, CHARACTER_SCHEMA_VERSION, Character, CharacterId};
 use thiserror::Error;
 use uuid::Uuid;
 
+pub const MAX_IMPORT_BYTES: usize = 5 * 1024 * 1024;
+
 #[derive(Debug)]
 pub struct CharacterListing {
     pub characters: Vec<Character>,
@@ -99,11 +101,10 @@ impl JsonCharacterRepository {
     }
 
     fn deserialize_import(&self, contents: &[u8]) -> Result<Character, StoreError> {
-        const MAX_IMPORT_SIZE: usize = 5 * 1024 * 1024;
-        if contents.len() > MAX_IMPORT_SIZE {
+        if contents.len() > MAX_IMPORT_BYTES {
             return Err(StoreError::ImportedFileTooLarge {
                 actual: contents.len(),
-                maximum: MAX_IMPORT_SIZE,
+                maximum: MAX_IMPORT_BYTES,
             });
         }
 
@@ -359,7 +360,15 @@ impl CharacterRepository for JsonCharacterRepository {
     }
 
     fn import_json(&self, contents: &[u8]) -> Result<Character, StoreError> {
-        self.deserialize_import(contents)
+        let mut character = self.deserialize_import(contents)?;
+        if self.get(character.id).is_ok() {
+            character.id = CharacterId::new();
+            while self.get(character.id).is_ok() {
+                character.id = CharacterId::new();
+            }
+        }
+        self.save(&character)?;
+        Ok(character)
     }
 }
 
@@ -655,6 +664,26 @@ mod tests {
     }
 
     #[test]
+    fn import_collision_assigns_a_new_id() {
+        let directory = tempdir().expect("directorio temporal");
+        let repository = JsonCharacterRepository::new(directory.path());
+        let mut character = Character::new("Original");
+        repository.save(&character).expect("guardar original");
+
+        character.name = "Importada".to_string();
+        let contents = serde_json::to_vec(&character).expect("serializar ficha");
+        let imported = repository
+            .import_json(&contents)
+            .expect("importar con colisión");
+
+        assert_ne!(imported.id, character.id);
+        assert_eq!(
+            repository.get(imported.id).expect("leer importada").name,
+            "Importada"
+        );
+    }
+
+    #[test]
     fn character_json_export_and_import_round_trip() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
@@ -674,12 +703,12 @@ mod tests {
         let exported = repository
             .export_json(character.id)
             .expect("exportar personaje");
-        assert_eq!(
-            repository
-                .import_json(&exported)
-                .expect("importar personaje"),
-            character
-        );
+        let imported = repository
+            .import_json(&exported)
+            .expect("importar personaje");
+        assert_ne!(imported.id, character.id);
+        assert_eq!(imported.name, character.name);
+        assert_eq!(imported.advancement_history, character.advancement_history);
     }
 
     #[test]

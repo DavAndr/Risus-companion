@@ -49,3 +49,10 @@
 - Decisiones: los límites y ajustes de dados de escena viven en `risus-core::game`; la app solo adapta índices y estado Slint.
 - Desvíos: el botón de tirar ya tenía deshabilitación para cero dados; se conserva esa defensa visual.
 - Pendientes manuales: ninguno.
+
+## Paso 5
+
+- Estado: completado
+- Decisiones: `MAX_IMPORT_BYTES` vive en el store y `import_json` migra, detecta colisiones UUID, asigna otro ID y guarda; escritorio y Android usan la constante.
+- Desvíos: ninguno.
+- Pendientes manuales: ninguno.

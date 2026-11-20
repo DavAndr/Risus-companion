@@ -10,9 +10,8 @@ use jni::{
     objects::{JByteArray, JClass, JObject, JString, JValue},
     sys::jint,
 };
+use risus_store::MAX_IMPORT_BYTES;
 use slint::android::AndroidApp;
-
-const MAX_IMPORT_SIZE: usize = 5 * 1024 * 1024;
 
 static ANDROID_APP: OnceLock<Mutex<Option<AndroidApp>>> = OnceLock::new();
 static EVENT_BUFFER: OnceLock<Mutex<VecDeque<BridgeEvent>>> = OnceLock::new();
@@ -164,7 +163,7 @@ pub extern "system" fn Java_com_davandr_risuscompanion_RisusActivity_nativeOnImp
         let length = env
             .get_array_length(&data)
             .map_err(|error| error.to_string())? as usize;
-        if length > MAX_IMPORT_SIZE {
+        if length > MAX_IMPORT_BYTES {
             return Err("El archivo supera el límite de importación de 5 MiB.".to_string());
         }
         env.convert_byte_array(&data)

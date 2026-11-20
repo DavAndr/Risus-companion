@@ -11,7 +11,7 @@ use risus_core::{
     AdvancementError, AdvancementMode, AppSettings, Character, CharacterId, Cliche, Severity,
     adjust_scene_dice, apply_advancement, roll_d6, validate_character,
 };
-use risus_store::{CharacterStorage, JsonCharacterRepository, StoreError};
+use risus_store::{CharacterStorage, JsonCharacterRepository, MAX_IMPORT_BYTES, StoreError};
 use slint::{ModelRc, VecModel};
 
 #[cfg(target_os = "android")]
@@ -775,7 +775,7 @@ fn import_character(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>
 
 #[cfg(not(target_os = "android"))]
 fn read_import_file(path: &Path) -> std::io::Result<Vec<u8>> {
-    const MAX_IMPORT_SIZE: u64 = 5 * 1024 * 1024;
+    const MAX_IMPORT_SIZE: u64 = MAX_IMPORT_BYTES as u64;
     let file = fs::File::open(path)?;
     let mut contents = Vec::new();
     file.take(MAX_IMPORT_SIZE + 1).read_to_end(&mut contents)?;
@@ -792,8 +792,7 @@ fn import_character_json(
     state: &Rc<std::cell::RefCell<AppState>>,
     contents: &[u8],
 ) {
-    const MAX_IMPORT_SIZE: usize = 5 * 1024 * 1024;
-    if contents.len() > MAX_IMPORT_SIZE {
+    if contents.len() > MAX_IMPORT_BYTES {
         set_error(
             window,
             "El archivo supera el límite de importación de 5 MiB.",
@@ -802,25 +801,13 @@ fn import_character_json(
     }
 
     let repository = Rc::clone(&state.borrow().repository);
-    let mut character = match repository.import_json(contents) {
+    let character = match repository.import_json(contents) {
         Ok(character) => character,
         Err(error) => {
             set_error(window, &error.to_string());
             return;
         }
     };
-    if state
-        .borrow()
-        .characters
-        .iter()
-        .any(|existing| existing.id == character.id)
-    {
-        character.id = CharacterId::new();
-    }
-    if let Err(error) = repository.save(&character) {
-        set_error(window, &error.to_string());
-        return;
-    }
 
     let name = character.name.clone();
     {
