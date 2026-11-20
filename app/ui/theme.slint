@@ -1,0 +1,27 @@
+export global Theme {
+    in-out property <bool> dark: true;
+
+    out property <color> page-background: dark ? #1b1f26 : #f5f1e8;
+    out property <color> surface: dark ? #252b35 : #fffdf8;
+    out property <color> surface-border: dark ? #394657 : #d5cec2;
+    out property <color> text: dark ? #f4f7fb : #25211b;
+    out property <color> muted-text: dark ? #aeb9c7 : #675e52;
+    out property <color> accent: dark ? #83b9ff : #315d8a;
+    out property <color> success-background: dark ? #243a32 : #dcebdc;
+    out property <color> success-text: dark ? #a6ddb5 : #315d3b;
+    out property <color> error-background: dark ? #48282b : #f5d6d2;
+    out property <color> error-text: dark ? #ffb4ab : #84251b;
+    out property <color> warning-text-dark: dark ? #ffd166 : #805d19;
+    out property <color> progress-track: dark ? #39424f : #d7d0c4;
+    out property <color> progress-fill: dark ? #4c9aff : #58835b;
+    out property <color> progress-fill-error: #ef5350;
+    out property <color> budget-error-text: #a83226;
+    out property <color> validation-error-text: dark ? #ff8a80 : #a83226;
+
+    out property <length> touch-target: 48px;
+    out property <length> spacing-small: 8px;
+    out property <length> spacing-medium: 12px;
+    out property <length> spacing-large: 16px;
+    out property <length> radius-small: 6px;
+    out property <length> radius-medium: 12px;
+}

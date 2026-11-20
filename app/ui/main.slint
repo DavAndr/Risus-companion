@@ -1,4 +1,5 @@
 import { Translations } from "../translations/es-AR.slint";
+import { Theme } from "theme.slint";
 import { Button, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 
 export enum Screen {
@@ -66,10 +67,10 @@ component ClicheEditor inherits Rectangle {
     callback remove-requested(int);
 
     height: 280px;
-    background: root.dark-theme ? #252b35 : #fffdf8;
+    background: Theme.surface;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.dark-theme ? #394657 : #d5cec2;
+    border-color: Theme.surface-border;
 
     VerticalLayout {
         padding: 8px;
@@ -78,12 +79,12 @@ component ClicheEditor inherits Rectangle {
         Text { text: Translations.cliche-name; }
         LineEdit {
             text: root.item.name;
-            height: 48px;
+            height: Theme.touch-target;
             edited => root.cliche-name-changed(root.item-index, self.text);
         }
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.spacing-small;
 
             Text {
                 text: Translations.dice-label + ": " + root.item.dice;
@@ -92,21 +93,21 @@ component ClicheEditor inherits Rectangle {
 
             Button {
                 text: "-";
-                width: 48px;
-                height: 48px;
+                width: Theme.touch-target;
+                height: Theme.touch-target;
                 clicked => root.cliche-dice-changed(root.item-index, max(0, root.item.dice - 1));
             }
 
             Button {
                 text: "+";
-                width: 48px;
-                height: 48px;
+                width: Theme.touch-target;
+                height: Theme.touch-target;
                 clicked => root.cliche-dice-changed(root.item-index, min(6, root.item.dice + 1));
             }
 
             Button {
                 text: root.item.double-pump ? Translations.double-pump-enabled : Translations.double-pump-disabled;
-                height: 48px;
+                height: Theme.touch-target;
                 clicked => root.cliche-double-pump-changed(root.item-index);
             }
         }
@@ -120,20 +121,20 @@ component ClicheEditor inherits Rectangle {
 
         HorizontalLayout {
             alignment: end;
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Button {
                 text: Translations.move-up;
-                height: 48px;
+                height: Theme.touch-target;
                 clicked => root.move-requested(root.item-index, -1);
             }
             Button {
                 text: Translations.move-down;
-                height: 48px;
+                height: Theme.touch-target;
                 clicked => root.move-requested(root.item-index, 1);
             }
             Button {
                 text: Translations.remove;
-                height: 48px;
+                height: Theme.touch-target;
                 clicked => root.remove-requested(root.item-index);
             }
         }
@@ -144,9 +145,13 @@ export component MainWindow inherits Window {
     title: Translations.app-title;
     preferred-width: 360px;
     preferred-height: 720px;
-    background: root.dark-theme ? #1b1f26 : #f5f1e8;
-    init => { Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light; }
+    background: Theme.page-background;
+    init => {
+        Theme.dark = root.dark-theme;
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
     changed dark-theme => {
+        Theme.dark = root.dark-theme;
         Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
     }
 
@@ -239,20 +244,20 @@ export component MainWindow inherits Window {
         y: 8px;
         width: parent.width - 16px;
         height: 64px;
-        background: root.dark-theme ? #48282b : #f5d6d2;
+        background: Theme.error-background;
         border-radius: 8px;
 
         HorizontalLayout {
             padding: 8px;
             Text {
                 text: Translations.error-title + ": " + root.error-message;
-                color: root.dark-theme ? #ffb4ab : #84251b;
+                color: Theme.error-text;
                 vertical-alignment: center;
             }
             Button {
                 text: Translations.dismiss-error;
                 width: 52px;
-                height: 48px;
+                height: Theme.touch-target;
                 clicked => root.dismiss-error();
             }
         }
@@ -263,7 +268,7 @@ export component MainWindow inherits Window {
         y: 8px;
         width: parent.width - 16px;
         height: 56px;
-        background: root.dark-theme ? #243a32 : #dcebdc;
+        background: Theme.success-background;
         border-radius: 8px;
         Text {
             x: 12px;
@@ -271,7 +276,7 @@ export component MainWindow inherits Window {
             width: parent.width - 24px;
             height: 40px;
             text: Translations.draft-recovered;
-            color: root.dark-theme ? #a6ddb5 : #315d3b;
+            color: Theme.success-text;
             vertical-alignment: center;
         }
     }
@@ -281,17 +286,17 @@ export component MainWindow inherits Window {
         y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
         Text {
             text: Translations.character-list-title;
             font-size: 24px;
-            color: root.dark-theme ? #f4f7fb : #25211b;
+            color: Theme.text;
         }
         Text { text: Translations.search-label; }
         LineEdit {
             text <=> root.search-query;
-            height: 48px;
+            height: Theme.touch-target;
             edited => root.search-changed(self.text);
         }
         Button {
@@ -307,23 +312,23 @@ export component MainWindow inherits Window {
         }
         if root.status-message != "" : Text {
             text: root.status-message;
-            color: root.dark-theme ? #a6ddb5 : #315d3b;
+            color: Theme.success-text;
             wrap: word-wrap;
         }
         Button {
             text: Translations.about;
-            height: 48px;
+            height: Theme.touch-target;
             clicked => { root.screen = Screen.about; }
         }
         Button {
             text: Translations.settings-title;
-            height: 48px;
+            height: Theme.touch-target;
             clicked => root.open-settings();
         }
 
         if root.characters.length == 0 : Text {
             text: Translations.empty-list;
-            color: root.dark-theme ? #aeb9c7 : #675e52;
+            color: Theme.muted-text;
             horizontal-alignment: center;
         }
 
@@ -331,10 +336,10 @@ export component MainWindow inherits Window {
             height: parent.height - 240px;
             for character in root.characters : Rectangle {
                 height: 132px;
-                background: root.dark-theme ? #252b35 : #fffdf8;
+                background: Theme.surface;
                 border-radius: 8px;
                 border-width: 1px;
-                border-color: root.dark-theme ? #394657 : #d5cec2;
+                border-color: Theme.surface-border;
 
                 VerticalLayout {
                     padding: 8px;
@@ -343,28 +348,28 @@ export component MainWindow inherits Window {
                         Text {
                             text: character.name;
                             font-size: 18px;
-                            color: root.dark-theme ? #f4f7fb : #25211b;
+                            color: Theme.text;
                         }
                         Text {
                             text: character.cliche-count + " " + Translations.cliche-count-label;
-                            color: root.dark-theme ? #aeb9c7 : #675e52;
+                            color: Theme.muted-text;
                         }
                     }
                     HorizontalLayout {
                         spacing: 4px;
                         Button {
                             text: Translations.open-character;
-                            height: 48px;
+                            height: Theme.touch-target;
                             clicked => root.open-character(character.id);
                         }
                         Button {
                             text: Translations.duplicate-character;
-                            height: 48px;
+                            height: Theme.touch-target;
                             clicked => root.duplicate-character(character.id);
                         }
                         Button {
                             text: Translations.delete-character;
-                            height: 48px;
+                            height: Theme.touch-target;
                             clicked => root.request-delete(character.id);
                         }
                     }
@@ -378,19 +383,19 @@ export component MainWindow inherits Window {
         y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
         Text { text: Translations.edit-character; font-size: 24px; }
 
         ScrollView {
             height: parent.height - 128px;
             VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
 
                 Text { text: Translations.name-label; }
                 LineEdit {
                     text <=> root.character-name;
-                    height: 48px;
+                    height: Theme.touch-target;
                     edited => root.draft-changed();
                 }
                 Text { text: Translations.tale-label; font-size: 20px; }
@@ -400,18 +405,18 @@ export component MainWindow inherits Window {
                     edited => root.draft-changed();
                 }
 
-                Text { text: Translations.hooks-title; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
+                Text { text: Translations.hooks-title; font-size: 20px; color: Theme.accent; }
                 for hook[index] in root.hooks : HorizontalLayout {
-                    height: 48px;
+                    height: Theme.touch-target;
                     LineEdit {
                         text: hook.value;
-                        height: 48px;
+                        height: Theme.touch-target;
                         edited => root.hook-changed(index, self.text);
                     }
                     Button {
                         text: Translations.remove;
                         width: 80px;
-                        height: 48px;
+                        height: Theme.touch-target;
                         clicked => root.remove-hook(index);
                     }
                 }
@@ -422,7 +427,7 @@ export component MainWindow inherits Window {
                     clicked => root.add-hook();
                 }
 
-                Text { text: Translations.cliches-title; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
+                Text { text: Translations.cliches-title; font-size: 20px; color: Theme.accent; }
                 for cliche[index] in root.cliches : ClicheEditor {
                     item: cliche;
                     item-index: index;
@@ -441,23 +446,23 @@ export component MainWindow inherits Window {
                     clicked => root.add-cliche();
                 }
 
-                Text { text: Translations.lucky-shots-label; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
+                Text { text: Translations.lucky-shots-label; font-size: 20px; color: Theme.accent; }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.spacing-small;
                     Text {
                         text: root.lucky-shots-dice + " " + Translations.dice-unit + " / " + (root.lucky-shots-dice * 3) + " " + Translations.uses-unit;
                         vertical-alignment: center;
                     }
                     Button {
                         text: "-";
-                        width: 48px;
-                        height: 48px;
+                        width: Theme.touch-target;
+                        height: Theme.touch-target;
                         clicked => root.remove-lucky-shot-die();
                     }
                     Button {
                         text: "+";
-                        width: 48px;
-                        height: 48px;
+                        width: Theme.touch-target;
+                        height: Theme.touch-target;
                         clicked => root.add-lucky-shot-die();
                     }
                 }
@@ -466,40 +471,40 @@ export component MainWindow inherits Window {
                 LineEdit {
                     text <=> root.character-budget;
                     input-type: InputType.number;
-                    height: 48px;
+                    height: Theme.touch-target;
                     edited => root.creation-budget-changed(self.text);
                 }
                 Text {
                     text: Translations.budget-label + ": " + root.budget-spent + " / " + root.budget-total;
-                    color: root.budget-exceeded ? #a83226 : (root.dark-theme ? #83b9ff : #315d8a);
+                    color: root.budget-exceeded ? Theme.budget-error-text : (Theme.accent);
                     font-size: 18px;
                 }
                 Rectangle {
                     width: root.width - 32px;
                     height: 12px;
-                    background: root.dark-theme ? #39424f : #d7d0c4;
-                    border-radius: 6px;
+                    background: Theme.progress-track;
+                    border-radius: Theme.radius-small;
                     Rectangle {
                         height: parent.height;
                         width: root.budget-total > 0
                             ? parent.width * min(root.budget-spent, root.budget-total) / root.budget-total
                             : 0px;
-                        background: root.budget-exceeded ? #ef5350 : (root.dark-theme ? #4c9aff : #58835b);
-                        border-radius: 6px;
+                        background: root.budget-exceeded ? Theme.progress-fill-error : (Theme.progress-fill);
+                        border-radius: Theme.radius-small;
                     }
                 }
 
-                Text { text: Translations.validation-title; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
+                Text { text: Translations.validation-title; font-size: 20px; color: Theme.accent; }
                 for issue in root.validation-issues : Text {
                     text: Translations.validation-message(issue.code);
-                    color: issue.is-error ? (root.dark-theme ? #ff8a80 : #a83226) : (root.dark-theme ? #ffd166 : #805d19);
+                    color: issue.is-error ? Theme.validation-error-text : Theme.warning-text-dark;
                     wrap: word-wrap;
                 }
             }
         }
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Button {
                 text: Translations.cancel-editing;
                 height: 52px;
@@ -519,19 +524,19 @@ export component MainWindow inherits Window {
         y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
-        Text { text: root.view-name; font-size: 26px; color: root.dark-theme ? #f4f7fb : #25211b; }
+        Text { text: root.view-name; font-size: 26px; color: Theme.text; }
         if root.status-message != "" : Text {
             text: root.status-message;
-            color: root.dark-theme ? #a6ddb5 : #315d3b;
+            color: Theme.success-text;
             wrap: word-wrap;
         }
         ScrollView {
             height: parent.height - 292px;
             VerticalLayout {
-                spacing: 8px;
-                Text { text: Translations.view-cliches-title; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
+                spacing: Theme.spacing-small;
+                Text { text: Translations.view-cliches-title; font-size: 20px; color: Theme.accent; }
                 for cliche in root.cliches : VerticalLayout {
                     Text {
                         text: cliche.name + " " + (cliche.double-pump ? "[" + cliche.dice + "]" : "(" + cliche.dice + ")");
@@ -542,10 +547,10 @@ export component MainWindow inherits Window {
                 Text {
                     text: Translations.lucky-shots-label + ": " + root.view-lucky-shots-dice + " " + Translations.purchased-label + ", " + root.view-lucky-shots-used + " / " + root.view-lucky-shots-total + " " + Translations.uses-unit;
                 }
-                Text { text: Translations.view-hooks-title; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
+                Text { text: Translations.view-hooks-title; font-size: 20px; color: Theme.accent; }
                 if root.hooks.length == 0 : Text { text: Translations.no-hooks; }
                 for hook in root.hooks : Text { text: hook.value; }
-                Text { text: Translations.view-tale-title; font-size: 20px; color: root.dark-theme ? #83b9ff : #315d8a; }
+                Text { text: Translations.view-tale-title; font-size: 20px; color: Theme.accent; }
                 Text { text: root.view-tale == "" ? Translations.no-tale : root.view-tale; wrap: word-wrap; }
             }
         }
@@ -563,7 +568,7 @@ export component MainWindow inherits Window {
                 clicked => root.open-advancement();
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
                 Button {
                     text: Translations.export-character;
                     height: 52px;
@@ -576,7 +581,7 @@ export component MainWindow inherits Window {
                 }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
                 Button {
                     text: Translations.back-to-list;
                     height: 52px;
@@ -589,7 +594,7 @@ export component MainWindow inherits Window {
                 }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
                 Button {
                     text: Translations.duplicate-character;
                     height: 52px;
@@ -609,7 +614,7 @@ export component MainWindow inherits Window {
         y: !root.recovered-draft && root.error-message == "" ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - 32px;
-        spacing: 12px;
+        spacing: Theme.spacing-medium;
         Text { text: Translations.about; font-size: 24px; }
         Text { text: Translations.about-credit; font-size: 18px; }
         Text { text: Translations.private-use-notice; wrap: word-wrap; }
@@ -625,30 +630,30 @@ export component MainWindow inherits Window {
         y: root.error-message == "" ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" ? 32px : 88px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
         Text { text: Translations.settings-title; font-size: 24px; }
         ScrollView {
             height: parent.height - 132px;
             VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
                 Text { text: Translations.settings-base-dice; wrap: word-wrap; }
                 LineEdit {
                     text <=> root.settings-base-dice;
                     input-type: InputType.number;
-                    height: 48px;
+                    height: Theme.touch-target;
                 }
                 Text { text: Translations.settings-max-cliche; wrap: word-wrap; }
                 LineEdit {
                     text <=> root.settings-max-cliche-dice;
                     input-type: InputType.number;
-                    height: 48px;
+                    height: Theme.touch-target;
                 }
                 Text { text: Translations.settings-max-hooks; wrap: word-wrap; }
                 LineEdit {
                     text <=> root.settings-max-hooks;
                     input-type: InputType.number;
-                    height: 48px;
+                    height: Theme.touch-target;
                 }
                 Button {
                     text: root.settings-gm-mode ? Translations.gm-mode-on : Translations.gm-mode-off;
@@ -663,7 +668,7 @@ export component MainWindow inherits Window {
             }
         }
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Button {
                 text: Translations.back-to-list;
                 height: 52px;
@@ -683,59 +688,59 @@ export component MainWindow inherits Window {
         y: root.error-message == "" ? 12px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" ? 24px : 84px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
         Text { text: Translations.game-tools-title + " — " + root.view-name; font-size: 22px; }
         ScrollView {
             height: parent.height - 132px;
             VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
                 Text { text: Translations.game-cliches-title; font-size: 19px; }
                 if root.game-cliches.length == 0 : Text { text: Translations.no-cliches; }
                 for cliche[index] in root.game-cliches : Rectangle {
                     width: root.width - 32px;
                     height: 124px;
-                    background: root.dark-theme ? #252b35 : #fffdf8;
+                    background: Theme.surface;
                     border-radius: 8px;
                     border-width: 1px;
                     border-color: root.selected-game-cliche == index
-                        ? (root.dark-theme ? #4c9aff : #315d8a)
-                        : (root.dark-theme ? #394657 : #d5cec2);
+                        ? (Theme.accent)
+                        : (Theme.surface-border);
                     VerticalLayout {
                         padding: 8px;
                         spacing: 4px;
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.spacing-small;
                             Text {
                                 text: cliche.name + " — " + Translations.current-dice + ": " + cliche.current-dice;
-                                color: root.dark-theme ? #f4f7fb : #25211b;
+                                color: Theme.text;
                                 vertical-alignment: center;
                             }
                             Button {
                                 text: Translations.select-cliche;
-                                height: 48px;
+                                height: Theme.touch-target;
                                 clicked => root.select-game-cliche(index);
                             }
                         }
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: Theme.spacing-small;
                             Button {
                                 text: "-1";
                                 width: 64px;
-                                height: 48px;
+                                height: Theme.touch-target;
                                 enabled: cliche.current-dice > 0;
                                 clicked => root.adjust-game-cliche(index, false);
                             }
                             Button {
                                 text: "+1";
                                 width: 64px;
-                                height: 48px;
+                                height: Theme.touch-target;
                                 enabled: cliche.current-dice < 255;
                                 clicked => root.adjust-game-cliche(index, true);
                             }
                             if root.selected-game-cliche == index : Button {
                                 text: Translations.roll-cliche;
-                                height: 48px;
+                                height: Theme.touch-target;
                                 primary: true;
                                 enabled: cliche.current-dice > 0;
                                 clicked => root.roll-selected-cliche();
@@ -746,7 +751,7 @@ export component MainWindow inherits Window {
                 if root.game-has-result : Rectangle {
                     width: root.width - 32px;
                     height: 84px;
-                    background: root.dark-theme ? #252b35 : #fffdf8;
+                    background: Theme.surface;
                     border-radius: 8px;
                     VerticalLayout {
                         padding: 8px;
@@ -763,30 +768,30 @@ export component MainWindow inherits Window {
             y: root.error-message == "" ? 12px : 72px;
             width: parent.width - 32px;
             height: parent.height - (root.error-message == "" ? 24px : 84px);
-            spacing: 8px;
+            spacing: Theme.spacing-small;
 
             Text { text: Translations.advancement-title; font-size: 22px; }
             ScrollView {
                 height: parent.height - 68px;
                 VerticalLayout {
-                    spacing: 8px;
+                    spacing: Theme.spacing-small;
                     Text { text: Translations.advancement-name; }
                     LineEdit {
                         text <=> root.advancement-name;
-                        height: 48px;
+                        height: Theme.touch-target;
                     }
                     Text { text: Translations.advancement-mode; }
                     HorizontalLayout {
                         spacing: 4px;
                         Button {
                             text: Translations.adventure-mode;
-                            height: 48px;
+                            height: Theme.touch-target;
                             primary: root.advancement-mode == 0;
                             clicked => root.set-advancement-mode(0);
                         }
                         Button {
                             text: Translations.mid-session-mode;
-                            height: 48px;
+                            height: Theme.touch-target;
                             primary: root.advancement-mode == 1;
                             clicked => root.set-advancement-mode(1);
                         }
@@ -795,13 +800,13 @@ export component MainWindow inherits Window {
                         spacing: 4px;
                         Button {
                             text: Translations.long-haul-mode;
-                            height: 48px;
+                            height: Theme.touch-target;
                             primary: root.advancement-mode == 2;
                             clicked => root.set-advancement-mode(2);
                         }
                         Button {
                             text: Translations.new-cliche-mode;
-                            height: 48px;
+                            height: Theme.touch-target;
                             primary: root.advancement-mode == 3;
                             clicked => root.set-advancement-mode(3);
                         }
@@ -809,25 +814,25 @@ export component MainWindow inherits Window {
                     if root.advancement-mode == 3 : LineEdit {
                         text <=> root.new-cliche-name;
                         placeholder-text: Translations.new-cliche-name;
-                        height: 48px;
+                        height: Theme.touch-target;
                     }
                     Text {
                         text: Translations.advancement-challenge-help;
                         wrap: word-wrap;
-                        color: root.dark-theme ? #aeb9c7 : #675e52;
+                        color: Theme.muted-text;
                     }
                     for cliche[index] in root.advancement-cliches : Rectangle {
                         width: root.width - 32px;
                         height: 140px;
-                        background: root.dark-theme ? #252b35 : #fffdf8;
+                        background: Theme.surface;
                         border-radius: 8px;
                         border-width: 1px;
-                        border-color: root.dark-theme ? #394657 : #d5cec2;
+                        border-color: Theme.surface-border;
                         VerticalLayout {
                             padding: 8px;
                             spacing: 4px;
                             HorizontalLayout {
-                                spacing: 8px;
+                                spacing: Theme.spacing-small;
                                 Text {
                                     text: cliche.name + " (" + cliche.dice + ")";
                                     vertical-alignment: center;
@@ -836,13 +841,13 @@ export component MainWindow inherits Window {
                                     text: cliche.challenged
                                         ? Translations.advancement-challenged
                                         : Translations.mark-challenged;
-                                    height: 48px;
+                                    height: Theme.touch-target;
                                     clicked => root.toggle-advancement-challenge(index);
                                 }
                             }
                             Button {
                                 text: Translations.roll-advancement;
-                                height: 48px;
+                                height: Theme.touch-target;
                                 enabled: cliche.challenged;
                                 primary: true;
                                 clicked => root.roll-advancement(index);
@@ -860,7 +865,7 @@ export component MainWindow inherits Window {
                     for record in root.advancement-history : Rectangle {
                         width: root.width - 32px;
                         height: 88px;
-                        background: root.dark-theme ? #252b35 : #fffdf8;
+                        background: Theme.surface;
                         border-radius: 8px;
                         VerticalLayout {
                             padding: 8px;
@@ -879,7 +884,7 @@ export component MainWindow inherits Window {
             }
             Button {
             text: Translations.back-to-character;
-            height: 48px;
+            height: Theme.touch-target;
             clicked => { root.screen = Screen.sheet; }
         }
     }
@@ -889,14 +894,14 @@ export component MainWindow inherits Window {
         y: parent.height / 3;
         width: parent.width - 32px;
         height: 180px;
-        background: root.dark-theme ? #252b35 : #fffdf8;
-        border-radius: 12px;
+        background: Theme.surface;
+        border-radius: Theme.radius-medium;
         border-width: 1px;
-        border-color: root.dark-theme ? #4c9aff : #315d8a;
+        border-color: Theme.accent;
 
         VerticalLayout {
             padding: 16px;
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Text { text: Translations.delete-confirm-title; font-size: 20px; }
             Text { text: Translations.delete-confirm-detail; }
             HorizontalLayout {
@@ -919,14 +924,14 @@ export component MainWindow inherits Window {
         y: parent.height / 3;
         width: parent.width - 32px;
         height: 180px;
-        background: root.dark-theme ? #252b35 : #fffdf8;
-        border-radius: 12px;
+        background: Theme.surface;
+        border-radius: Theme.radius-medium;
         border-width: 1px;
-        border-color: root.dark-theme ? #4c9aff : #315d8a;
+        border-color: Theme.accent;
 
         VerticalLayout {
             padding: 16px;
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Text { text: Translations.unsaved-title; font-size: 20px; }
             Text { text: Translations.unsaved-detail; }
             HorizontalLayout {

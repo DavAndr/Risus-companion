@@ -70,3 +70,10 @@
 - Decisiones: `MainWindow.screen` usa el enum Slint `Screen`; navegación hacia atrás centralizada en `back_target` y probada para todas las pantallas.
 - Desvíos: ninguno.
 - Pendientes manuales: ninguno.
+
+## Paso 13
+
+- Estado: completado
+- Decisiones: se creó `theme.slint` con colores, espaciado, radio y objetivo táctil; `MainWindow` aplica el tema oscuro/claro desde un único punto.
+- Desvíos: en Slint, los colores literales restantes están solo en `theme.slint`. Nota: `px` son píxeles lógicos escalados por densidad; `phx` son físicos y en Android equivalen a dp.
+- Pendientes manuales: confirmar visualmente que la apariencia no cambió.

@@ -174,7 +174,7 @@ fn run_with_data_dir(data_dir: impl AsRef<Path>) -> Result<(), Box<dyn Error>> {
     let (initial_state, warnings) = load_initial_state(repository);
     let recovered_draft = initial_state.draft.clone();
     let window = MainWindow::new()?;
-    window.set_dark_theme(initial_state.settings.dark_theme);
+    apply_theme(&window, initial_state.settings.dark_theme);
     let state = Rc::new(std::cell::RefCell::new(initial_state));
     #[cfg(target_os = "android")]
     {
@@ -1317,7 +1317,7 @@ fn save_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) 
         return;
     }
     state.borrow_mut().settings = settings;
-    window.set_dark_theme(settings.dark_theme);
+    apply_theme(window, settings.dark_theme);
     window.set_error_message("".into());
     window.set_screen(Screen::List);
 }
@@ -1943,6 +1943,10 @@ fn parse_character_id(window: &MainWindow, value: &str) -> Option<CharacterId> {
             None
         }
     }
+}
+
+fn apply_theme(window: &MainWindow, dark: bool) {
+    window.set_dark_theme(dark);
 }
 
 fn set_error(window: &MainWindow, message: &str) {
