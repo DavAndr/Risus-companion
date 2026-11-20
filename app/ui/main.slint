@@ -1,5 +1,6 @@
 import { Translations } from "../translations/es-AR.slint";
 import { Theme } from "theme.slint";
+import { ClicheItem, ClicheEditor } from "components/cliche_editor.slint";
 import { Button, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 
 export enum Screen {
@@ -16,13 +17,6 @@ export struct CharacterCard {
     id: string,
     name: string,
     cliche-count: int,
-}
-
-export struct ClicheItem {
-    name: string,
-    dice: int,
-    double-pump: bool,
-    tools: string,
 }
 
 export struct HookItem {
@@ -53,92 +47,6 @@ export struct AdvancementHistoryItem {
     new-dice: int,
     results: string,
     mode: int,
-}
-
-component ClicheEditor inherits Rectangle {
-    in property <ClicheItem> item;
-    in property <int> item-index;
-    in property <bool> dark-theme;
-    callback cliche-name-changed(int, string);
-    callback cliche-tools-changed(int, string);
-    callback cliche-dice-changed(int, int);
-    callback cliche-double-pump-changed(int);
-    callback move-requested(int, int);
-    callback remove-requested(int);
-
-    height: 280px;
-    background: Theme.surface;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Theme.surface-border;
-
-    VerticalLayout {
-        padding: 8px;
-        spacing: 4px;
-
-        Text { text: Translations.cliche-name; }
-        LineEdit {
-            text: root.item.name;
-            height: Theme.touch-target;
-            edited => root.cliche-name-changed(root.item-index, self.text);
-        }
-
-        HorizontalLayout {
-            spacing: Theme.spacing-small;
-
-            Text {
-                text: Translations.dice-label + ": " + root.item.dice;
-                vertical-alignment: center;
-            }
-
-            Button {
-                text: "-";
-                width: Theme.touch-target;
-                height: Theme.touch-target;
-                clicked => root.cliche-dice-changed(root.item-index, max(0, root.item.dice - 1));
-            }
-
-            Button {
-                text: "+";
-                width: Theme.touch-target;
-                height: Theme.touch-target;
-                clicked => root.cliche-dice-changed(root.item-index, min(6, root.item.dice + 1));
-            }
-
-            Button {
-                text: root.item.double-pump ? Translations.double-pump-enabled : Translations.double-pump-disabled;
-                height: Theme.touch-target;
-                clicked => root.cliche-double-pump-changed(root.item-index);
-            }
-        }
-
-        Text { text: Translations.tools-label; }
-        TextEdit {
-            text: root.item.tools;
-            height: 56px;
-            edited => root.cliche-tools-changed(root.item-index, self.text);
-        }
-
-        HorizontalLayout {
-            alignment: end;
-            spacing: Theme.spacing-small;
-            Button {
-                text: Translations.move-up;
-                height: Theme.touch-target;
-                clicked => root.move-requested(root.item-index, -1);
-            }
-            Button {
-                text: Translations.move-down;
-                height: Theme.touch-target;
-                clicked => root.move-requested(root.item-index, 1);
-            }
-            Button {
-                text: Translations.remove;
-                height: Theme.touch-target;
-                clicked => root.remove-requested(root.item-index);
-            }
-        }
-    }
 }
 
 export component MainWindow inherits Window {
@@ -431,7 +339,6 @@ export component MainWindow inherits Window {
                 for cliche[index] in root.cliches : ClicheEditor {
                     item: cliche;
                     item-index: index;
-                    dark-theme: root.dark-theme;
                     cliche-name-changed(index, value) => root.cliche-name-changed(index, value);
                     cliche-tools-changed(index, value) => root.cliche-tools-changed(index, value);
                     cliche-dice-changed(index, value) => root.cliche-dice-changed(index, value);

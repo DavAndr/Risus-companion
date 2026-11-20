@@ -77,3 +77,10 @@
 - Decisiones: se creó `theme.slint` con colores, espaciado, radio y objetivo táctil; `MainWindow` aplica el tema oscuro/claro desde un único punto.
 - Desvíos: en Slint, los colores literales restantes están solo en `theme.slint`. Nota: `px` son píxeles lógicos escalados por densidad; `phx` son físicos y en Android equivalen a dp.
 - Pendientes manuales: confirmar visualmente que la apariencia no cambió.
+
+## Paso 14
+
+- Estado: completado
+- Decisiones: se extrajo `ClicheEditor` y su modelo a `app/ui/components/cliche_editor.slint`; `main.slint` conserva `MainWindow` y los tipos compartidos.
+- Desvíos: el resto de pantallas permanece temporalmente en `main.slint`; se dividirá junto con los módulos y globals de los pasos siguientes.
+- Pendientes manuales: confirmar visualmente que no hubo cambios de apariencia.
