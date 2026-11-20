@@ -21,6 +21,25 @@ mod android_bridge;
 
 slint::include_modules!();
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum BackAction {
+    GoTo(Screen),
+    ConfirmDiscard,
+    Exit,
+}
+
+fn back_target(screen: Screen, editor_dirty: bool) -> BackAction {
+    match screen {
+        Screen::Editor if editor_dirty => BackAction::ConfirmDiscard,
+        Screen::Editor | Screen::Settings | Screen::Sheet | Screen::About => {
+            BackAction::GoTo(Screen::List)
+        }
+        Screen::Tools => BackAction::GoTo(Screen::Sheet),
+        Screen::Advancement => BackAction::GoTo(Screen::Sheet),
+        Screen::List => BackAction::Exit,
+    }
+}
+
 struct DraftSaver {
     repository: Rc<dyn CharacterStorage>,
     pending: Option<Character>,
@@ -358,7 +377,7 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         let state = Rc::clone(state);
         window.on_cancel_editing(move || {
             if let Some(window) = weak.upgrade() {
-                if window.get_screen() == 1 && state.borrow().dirty {
+                if window.get_screen() == Screen::Editor && state.borrow().dirty {
                     if let Err(error) = state.borrow_mut().draft_saver.flush() {
                         set_error(&window, &error.to_string());
                         return;
@@ -376,7 +395,7 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
                     state.draft = None;
                     state.dirty = false;
                     window.set_recovered_draft(false);
-                    window.set_screen(0);
+                    window.set_screen(Screen::List);
                 }
             }
         });
@@ -399,7 +418,7 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
                 state.dirty = false;
                 window.set_show_unsaved_confirmation(false);
                 window.set_recovered_draft(false);
-                window.set_screen(0);
+                window.set_screen(Screen::List);
             }
         });
     }
@@ -627,7 +646,11 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         let weak = window.as_weak();
         window.on_back_to_main(move || {
             if let Some(window) = weak.upgrade() {
-                window.set_screen(0);
+                match back_target(window.get_screen(), false) {
+                    BackAction::GoTo(screen) => window.set_screen(screen),
+                    BackAction::ConfirmDiscard => window.set_show_unsaved_confirmation(true),
+                    BackAction::Exit => {}
+                }
             }
         });
     }
@@ -700,48 +723,29 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
             let Some(window) = weak.upgrade() else {
                 return slint::CloseRequestResponse::HideWindow;
             };
-            if window.get_screen() == 6 {
-                window.set_screen(2);
-                return slint::CloseRequestResponse::KeepWindowShown;
-            }
-            if window.get_screen() == 5 {
-                window.set_screen(2);
-                return slint::CloseRequestResponse::KeepWindowShown;
-            }
-            if window.get_screen() == 4 {
-                window.set_screen(0);
-                return slint::CloseRequestResponse::KeepWindowShown;
-            }
-            if window.get_screen() == 1 {
-                if state.borrow().dirty {
+            match back_target(window.get_screen(), state.borrow().dirty) {
+                BackAction::GoTo(screen) => {
+                    window.set_screen(screen);
+                    slint::CloseRequestResponse::KeepWindowShown
+                }
+                BackAction::ConfirmDiscard => {
                     if let Err(error) = state.borrow_mut().draft_saver.flush() {
                         set_error(&window, &error.to_string());
-                        return slint::CloseRequestResponse::KeepWindowShown;
+                        slint::CloseRequestResponse::KeepWindowShown
+                    } else {
+                        window.set_show_unsaved_confirmation(true);
+                        slint::CloseRequestResponse::KeepWindowShown
                     }
-                    window.set_show_unsaved_confirmation(true);
-                } else {
-                    state.borrow_mut().draft_saver.cancel();
-                    if let Some(character) = state.borrow().draft.as_ref()
-                        && let Err(error) = state.borrow().repository.delete_draft(character.id)
-                    {
-                        set_error(&window, &error.to_string());
-                        return slint::CloseRequestResponse::KeepWindowShown;
-                    }
-                    let mut state = state.borrow_mut();
-                    state.draft = None;
-                    window.set_screen(0);
                 }
-                return slint::CloseRequestResponse::KeepWindowShown;
+                BackAction::Exit => {
+                    if let Err(error) = state.borrow_mut().draft_saver.flush() {
+                        set_error(&window, &error.to_string());
+                        slint::CloseRequestResponse::KeepWindowShown
+                    } else {
+                        slint::CloseRequestResponse::HideWindow
+                    }
+                }
             }
-            if window.get_screen() != 0 {
-                window.set_screen(0);
-                return slint::CloseRequestResponse::KeepWindowShown;
-            }
-            if let Err(error) = state.borrow_mut().draft_saver.flush() {
-                set_error(&window, &error.to_string());
-                return slint::CloseRequestResponse::KeepWindowShown;
-            }
-            slint::CloseRequestResponse::HideWindow
         });
     }
 }
@@ -1020,7 +1024,7 @@ fn open_advancement(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>
     window.set_error_message("".into());
     window.set_status_message("".into());
     refresh_advancement_models(window, state, &character);
-    window.set_screen(6);
+    window.set_screen(Screen::Advancement);
 }
 
 fn set_advancement_mode(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>, mode: i32) {
@@ -1268,7 +1272,7 @@ fn open_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) 
     window.set_settings_max_hooks(settings.creation.max_hooks.to_string().into());
     window.set_settings_gm_mode(settings.creation.gm_mode);
     window.set_settings_dark_theme(settings.dark_theme);
-    window.set_screen(4);
+    window.set_screen(Screen::Settings);
 }
 
 fn save_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
@@ -1315,7 +1319,7 @@ fn save_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) 
     state.borrow_mut().settings = settings;
     window.set_dark_theme(settings.dark_theme);
     window.set_error_message("".into());
-    window.set_screen(0);
+    window.set_screen(Screen::List);
 }
 
 fn open_game_tools(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
@@ -1351,7 +1355,7 @@ fn open_game_tools(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>
     window.set_game_has_result(false);
     window.set_selected_game_cliche(-1);
     refresh_game_cliches(window, state);
-    window.set_screen(5);
+    window.set_screen(Screen::Tools);
 }
 
 fn adjust_game_cliche(
@@ -1474,7 +1478,7 @@ fn open_editor(
     window.set_character_budget(character.creation_budget.to_string().into());
     window.set_character_tale(character.tale.unwrap_or_default().into());
     window.set_lucky_shots_dice(to_slint_int(character.lucky_shots_dice));
-    window.set_screen(1);
+    window.set_screen(Screen::Editor);
     window.set_show_unsaved_confirmation(false);
     set_cliche_model(window, &character.cliches);
     set_hook_model(window, &character.hooks);
@@ -1508,7 +1512,7 @@ fn open_character_view(window: &MainWindow, state: &Rc<std::cell::RefCell<AppSta
     set_cliche_model(window, &character.cliches);
     set_hook_model(window, &character.hooks);
     window.set_status_message("".into());
-    window.set_screen(2);
+    window.set_screen(Screen::Sheet);
 }
 
 fn duplicate_character(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>, id: &str) {
@@ -1548,7 +1552,7 @@ fn delete_character(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>
     state.draft = None;
     state.dirty = false;
     window.set_show_delete_confirmation(false);
-    window.set_screen(0);
+    window.set_screen(Screen::List);
     window.set_selected_character_id("".into());
     window.set_pending_delete_id("".into());
     window.set_error_message("".into());
@@ -1591,7 +1595,7 @@ fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
         state.draft = None;
         state.dirty = false;
         window.set_show_unsaved_confirmation(false);
-        window.set_screen(0);
+        window.set_screen(Screen::List);
         window.set_recovered_draft(false);
         refresh_character_list(window, &state.characters);
     }
@@ -1985,7 +1989,8 @@ mod tests {
     };
 
     use super::{
-        DraftSaver, adjust_scene_dice, filter_ascii_digits, load_initial_state, to_slint_int,
+        BackAction, DraftSaver, adjust_scene_dice, back_target, filter_ascii_digits,
+        load_initial_state, to_slint_int,
     };
 
     struct FakeStorage {
@@ -2067,6 +2072,39 @@ mod tests {
         assert_eq!(filter_ascii_digits("12 dados 3"), "123");
         assert_eq!(filter_ascii_digits("4.5"), "45");
         assert_eq!(filter_ascii_digits(""), "");
+    }
+
+    #[test]
+    fn back_navigation_matches_the_screen_table() {
+        assert_eq!(back_target(super::Screen::List, false), BackAction::Exit);
+        assert_eq!(
+            back_target(super::Screen::Editor, false),
+            BackAction::GoTo(super::Screen::List)
+        );
+        assert_eq!(
+            back_target(super::Screen::Editor, true),
+            BackAction::ConfirmDiscard
+        );
+        assert_eq!(
+            back_target(super::Screen::Sheet, false),
+            BackAction::GoTo(super::Screen::List)
+        );
+        assert_eq!(
+            back_target(super::Screen::About, false),
+            BackAction::GoTo(super::Screen::List)
+        );
+        assert_eq!(
+            back_target(super::Screen::Settings, false),
+            BackAction::GoTo(super::Screen::List)
+        );
+        assert_eq!(
+            back_target(super::Screen::Tools, false),
+            BackAction::GoTo(super::Screen::Sheet)
+        );
+        assert_eq!(
+            back_target(super::Screen::Advancement, false),
+            BackAction::GoTo(super::Screen::Sheet)
+        );
     }
 
     #[test]
