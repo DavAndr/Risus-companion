@@ -21,6 +21,14 @@ pub fn advancement_roll_qualifies(results: &[u8]) -> bool {
             .all(|result| (1..=6).contains(result) && result % 2 == 0)
 }
 
+pub fn cliche_advances(current_dice: u8, results: &[u8]) -> bool {
+    current_dice < 6
+        && !results.is_empty()
+        && results
+            .iter()
+            .all(|result| (1..=6).contains(result) && result % 2 == 0)
+}
+
 pub fn apply_advancement(
     character: &mut Character,
     challenged_index: usize,
@@ -82,7 +90,16 @@ pub fn apply_advancement(
 mod tests {
     use crate::{AdvancementMode, Character, Cliche};
 
-    use super::{AdvancementError, advancement_roll_qualifies, apply_advancement};
+    use super::{AdvancementError, advancement_roll_qualifies, apply_advancement, cliche_advances};
+
+    #[test]
+    fn cliche_advances_requires_valid_even_results_and_stays_below_six() {
+        assert!(cliche_advances(3, &[2, 4, 6]));
+        assert!(!cliche_advances(3, &[2, 3, 6]));
+        assert!(!cliche_advances(3, &[0, 4]));
+        assert!(!cliche_advances(3, &[]));
+        assert!(!cliche_advances(6, &[2, 2]));
+    }
 
     #[test]
     fn only_a_nonempty_list_of_even_d6_results_qualifies() {
@@ -94,7 +111,7 @@ mod tests {
 
     #[test]
     fn successful_advancement_updates_cliche_and_saves_history() {
-        let mut character = Character::new("Aventurero");
+        let mut character = Character::new("Aventurero", 10);
         let mut cliche = Cliche::new("Vikingo");
         cliche.dice = 5;
         character.cliches.push(cliche);
@@ -117,7 +134,7 @@ mod tests {
 
     #[test]
     fn advancement_never_exceeds_six_dice() {
-        let mut character = Character::new("Aventurero");
+        let mut character = Character::new("Aventurero", 10);
         let mut cliche = Cliche::new("Vikingo");
         cliche.dice = 6;
         character.cliches.push(cliche);
@@ -139,7 +156,7 @@ mod tests {
 
     #[test]
     fn a_success_can_put_the_gained_die_into_a_new_cliche() {
-        let mut character = Character::new("Aventurero");
+        let mut character = Character::new("Aventurero", 10);
         let mut cliche = Cliche::new("Vikingo");
         cliche.dice = 6;
         character.cliches.push(cliche);
@@ -165,7 +182,7 @@ mod tests {
 
     #[test]
     fn new_cliche_name_is_required_and_must_be_unique() {
-        let mut character = Character::new("Aventurero");
+        let mut character = Character::new("Aventurero", 10);
         character.cliches.push(Cliche::new("Vikingo"));
         assert_eq!(
             apply_advancement(
@@ -193,7 +210,7 @@ mod tests {
 
     #[test]
     fn failed_roll_does_not_change_character_or_history() {
-        let mut character = Character::new("Aventurero");
+        let mut character = Character::new("Aventurero", 10);
         character.cliches.push(Cliche::new("Vikingo"));
         assert_eq!(
             apply_advancement(
@@ -211,8 +228,43 @@ mod tests {
     }
 
     #[test]
+    fn advancing_the_second_duplicate_name_changes_only_that_index() {
+        let mut character = Character::new("Aventurero", 10);
+        let mut first = Cliche::new("Gemelo");
+        first.dice = 2;
+        let mut second = Cliche::new("Gemelo");
+        second.dice = 3;
+        character.cliches.push(first);
+        character.cliches.push(second);
+
+        apply_advancement(
+            &mut character,
+            1,
+            vec![2, 4, 6],
+            AdvancementMode::Adventure,
+            "La expedición",
+            None,
+        )
+        .expect("avance por índice");
+
+        assert_eq!(character.cliches[0].dice, 2);
+        assert_eq!(character.cliches[1].dice, 4);
+        assert_eq!(
+            apply_advancement(
+                &mut character,
+                99,
+                vec![2],
+                AdvancementMode::Adventure,
+                "",
+                None,
+            ),
+            Err(AdvancementError::ClicheNotFound)
+        );
+    }
+
+    #[test]
     fn advancement_requires_one_result_per_permanent_die() {
-        let mut character = Character::new("Aventurero");
+        let mut character = Character::new("Aventurero", 10);
         let mut cliche = Cliche::new("Vikingo");
         cliche.dice = 3;
         character.cliches.push(cliche);

@@ -18,7 +18,7 @@ pub enum GameError {
     NoDice,
 }
 
-pub fn roll_d6(dice_count: u16) -> Result<Vec<u8>, GameError> {
+pub fn roll_d6(dice_count: u32) -> Result<Vec<u8>, GameError> {
     if dice_count == 0 {
         return Err(GameError::NoDice);
     }

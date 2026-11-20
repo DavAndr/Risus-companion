@@ -6,7 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use risus_core::{AppSettings, CHARACTER_SCHEMA_VERSION, Character, CharacterId};
+use risus_core::{CHARACTER_SCHEMA_VERSION, Character, CharacterId, CreationSettings};
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -24,6 +25,40 @@ pub struct SkippedFile {
     pub error: StoreError,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct AppSettings {
+    #[serde(default = "default_settings_schema_version")]
+    pub schema_version: u32,
+    #[serde(flatten)]
+    pub creation: CreationSettings,
+    #[serde(default = "default_dark_theme")]
+    pub dark_theme: bool,
+}
+
+fn default_settings_schema_version() -> u32 {
+    1
+}
+
+fn default_dark_theme() -> bool {
+    true
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            creation: CreationSettings::default(),
+            dark_theme: default_dark_theme(),
+        }
+    }
+}
+
+impl AppSettings {
+    pub fn is_valid(self) -> bool {
+        self.creation.is_valid()
+    }
+}
+
 pub trait CharacterRepository {
     fn list(&self) -> Result<CharacterListing, StoreError>;
     fn get(&self, id: CharacterId) -> Result<Character, StoreError>;
@@ -36,6 +71,7 @@ pub trait CharacterRepository {
 pub trait DraftRepository {
     fn load_draft(&self) -> Result<Option<Character>, StoreError>;
     fn save_draft(&self, character: &Character) -> Result<(), StoreError>;
+    /// Borra el único borrador únicamente si pertenece al identificador indicado.
     fn delete_draft(&self, id: CharacterId) -> Result<bool, StoreError>;
 }
 
@@ -91,13 +127,12 @@ impl JsonCharacterRepository {
             path: path.to_path_buf(),
             source,
         })?;
-        let mut character: Character =
+        let value: serde_json::Value =
             serde_json::from_slice(&contents).map_err(|source| StoreError::InvalidJson {
                 path: path.to_path_buf(),
                 source,
             })?;
-        migrate_character(&mut character, path)?;
-        Ok(character)
+        migrate(value, path)
     }
 
     fn deserialize_import(&self, contents: &[u8]) -> Result<Character, StoreError> {
@@ -108,24 +143,64 @@ impl JsonCharacterRepository {
             });
         }
 
-        let mut character: Character = serde_json::from_slice(contents)
+        let value: serde_json::Value = serde_json::from_slice(contents)
             .map_err(|source| StoreError::InvalidImportJson { source })?;
-        migrate_character(&mut character, Path::new("importación JSON"))?;
-        Ok(character)
+        migrate(value, Path::new("importación JSON")).map_err(|error| match error {
+            StoreError::InvalidJson { source, .. } => StoreError::InvalidImportJson { source },
+            error => error,
+        })
     }
 }
 
-fn migrate_character(character: &mut Character, path: &Path) -> Result<(), StoreError> {
-    if character.schema_version == 1 {
-        character.schema_version = CHARACTER_SCHEMA_VERSION;
-    } else if character.schema_version != CHARACTER_SCHEMA_VERSION {
+fn migrate(value: serde_json::Value, path: &Path) -> Result<Character, StoreError> {
+    let mut value = value;
+    let actual = match value.get("schema_version") {
+        None => 1,
+        Some(version) => match version.as_u64() {
+            Some(version) if version <= u32::MAX as u64 => version as u32,
+            _ => u32::MAX,
+        },
+    };
+    if actual == 0 || actual > CHARACTER_SCHEMA_VERSION {
         return Err(StoreError::UnsupportedSchemaVersion {
             path: path.to_path_buf(),
-            actual: character.schema_version,
+            actual,
             supported: CHARACTER_SCHEMA_VERSION,
         });
     }
-    Ok(())
+
+    if actual == 1 {
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| StoreError::InvalidJson {
+                path: path.to_path_buf(),
+                source: serde_json::from_slice::<Character>(b"[]").unwrap_err(),
+            })?;
+        object
+            .entry("advancement_history".to_string())
+            .or_insert_with(|| serde_json::json!([]));
+        object
+            .entry("creation_budget".to_string())
+            .or_insert_with(|| serde_json::json!(10));
+        if object
+            .get("creation_budget")
+            .is_some_and(|budget| budget.is_null())
+        {
+            object.insert("creation_budget".to_string(), serde_json::json!(10));
+        }
+        object.insert(
+            "schema_version".to_string(),
+            serde_json::json!(CHARACTER_SCHEMA_VERSION),
+        );
+    }
+
+    let mut character: Character =
+        serde_json::from_value(value).map_err(|source| StoreError::InvalidJson {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    character.normalize();
+    Ok(character)
 }
 
 impl DraftRepository for JsonCharacterRepository {
@@ -160,8 +235,10 @@ impl DraftRepository for JsonCharacterRepository {
             path: parent.to_path_buf(),
             source,
         })?;
+        let mut character = character.clone();
+        character.normalize();
         let contents =
-            serde_json::to_vec_pretty(character).map_err(|source| StoreError::Serialization {
+            serde_json::to_vec_pretty(&character).map_err(|source| StoreError::Serialization {
                 path: path.clone(),
                 source,
             })?;
@@ -208,10 +285,17 @@ impl SettingsRepository for JsonCharacterRepository {
                 path: path.clone(),
                 source,
             })?;
+        if settings.schema_version > 1 {
+            return Err(StoreError::UnsupportedSettingsSchemaVersion {
+                path: path.clone(),
+                actual: settings.schema_version,
+                supported: 1,
+            });
+        }
         if !settings.is_valid() {
             return Err(StoreError::InvalidSettingsValues {
                 path,
-                max_cliche_dice: settings.max_cliche_dice,
+                max_cliche_dice: settings.creation.max_cliche_dice,
             });
         }
         Ok(settings)
@@ -219,10 +303,17 @@ impl SettingsRepository for JsonCharacterRepository {
 
     fn save_settings(&self, settings: &AppSettings) -> Result<(), StoreError> {
         let path = self.settings_path();
+        if settings.schema_version > 1 {
+            return Err(StoreError::UnsupportedSettingsSchemaVersion {
+                path: path.clone(),
+                actual: settings.schema_version,
+                supported: 1,
+            });
+        }
         if !settings.is_valid() {
             return Err(StoreError::InvalidSettingsValues {
                 path,
-                max_cliche_dice: settings.max_cliche_dice,
+                max_cliche_dice: settings.creation.max_cliche_dice,
             });
         }
         fs::create_dir_all(&self.app_data_dir).map_err(|source| StoreError::Io {
@@ -328,8 +419,10 @@ impl CharacterRepository for JsonCharacterRepository {
         })?;
 
         let path = self.character_path(character.id);
+        let mut character = character.clone();
+        character.normalize();
         let contents =
-            serde_json::to_vec_pretty(character).map_err(|source| StoreError::Serialization {
+            serde_json::to_vec_pretty(&character).map_err(|source| StoreError::Serialization {
                 path: path.clone(),
                 source,
             })?;
@@ -461,18 +554,26 @@ pub enum StoreError {
     NotFound { id: CharacterId },
     #[error("El archivo importado ocupa {actual} bytes; el máximo permitido es {maximum} bytes")]
     ImportedFileTooLarge { actual: usize, maximum: usize },
+    #[error(
+        "El archivo de configuración {path} usa la versión de esquema {actual}; la compatible es {supported}"
+    )]
+    UnsupportedSettingsSchemaVersion {
+        path: PathBuf,
+        actual: u32,
+        supported: u32,
+    },
 }
 
 #[cfg(test)]
 mod tests {
     use std::{fs, path::Path};
 
-    use risus_core::{AppSettings, CHARACTER_SCHEMA_VERSION, Character, CharacterId};
+    use risus_core::{CHARACTER_SCHEMA_VERSION, Character, CharacterId, CreationSettings};
     use tempfile::tempdir;
 
     use super::{
-        CharacterRepository, DraftRepository, JsonCharacterRepository, SettingsRepository,
-        StoreError,
+        AppSettings, CharacterRepository, DraftRepository, JsonCharacterRepository,
+        SettingsRepository, StoreError,
     };
 
     #[test]
@@ -485,10 +586,13 @@ mod tests {
             AppSettings::default()
         );
         let settings = AppSettings {
-            base_creation_dice: 12,
-            max_cliche_dice: 5,
-            max_hooks: 4,
-            gm_mode: true,
+            schema_version: 1,
+            creation: CreationSettings {
+                base_creation_dice: 12,
+                max_cliche_dice: 5,
+                max_hooks: 4,
+                gm_mode: true,
+            },
             dark_theme: false,
         };
         repository
@@ -519,7 +623,11 @@ mod tests {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
         let settings = AppSettings {
-            max_cliche_dice: 0,
+            schema_version: 1,
+            creation: CreationSettings {
+                max_cliche_dice: 0,
+                ..CreationSettings::default()
+            },
             ..AppSettings::default()
         };
 
@@ -542,7 +650,7 @@ mod tests {
     fn saves_loads_lists_and_deletes_characters() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
-        let character = Character::new("Grolfnar Vainsson");
+        let character = Character::new("Grolfnar Vainsson", 10);
 
         repository.save(&character).expect("guardar personaje");
         assert_eq!(repository.get(character.id).expect("leer"), character);
@@ -569,7 +677,7 @@ mod tests {
     fn replaces_an_existing_character_atomically() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
-        let mut character = Character::new("Antes");
+        let mut character = Character::new("Antes", 10);
         repository.save(&character).expect("guardar inicial");
         character.name = "Después".to_string();
 
@@ -598,7 +706,7 @@ mod tests {
         )
         .expect("escribir archivo inválido");
 
-        let mut unknown = Character::new("Desconocido");
+        let mut unknown = Character::new("Desconocido", 10);
         unknown.schema_version = CHARACTER_SCHEMA_VERSION + 1;
         fs::write(
             repository.characters_dir().join("unknown.json"),
@@ -606,7 +714,7 @@ mod tests {
         )
         .expect("escribir versión desconocida");
 
-        let valid = Character::new("Válido");
+        let valid = Character::new("Válido", 10);
         repository.save(&valid).expect("guardar válido");
         fs::write(repository.characters_dir().join("ignored.txt"), "texto")
             .expect("escribir archivo ignorado");
@@ -632,7 +740,7 @@ mod tests {
     fn rejects_unknown_schema_versions() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
-        let mut character = Character::new("Viajerx");
+        let mut character = Character::new("Viajerx", 10);
         character.schema_version = CHARACTER_SCHEMA_VERSION + 1;
         fs::create_dir_all(repository.characters_dir()).expect("crear directorio");
         let path = repository
@@ -660,14 +768,14 @@ mod tests {
 
         assert_eq!(character.schema_version, CHARACTER_SCHEMA_VERSION);
         assert!(character.advancement_history.is_empty());
-        assert_eq!(character.creation_budget, Some(10));
+        assert_eq!(character.creation_budget, 10);
     }
 
     #[test]
     fn import_collision_assigns_a_new_id() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
-        let mut character = Character::new("Original");
+        let mut character = Character::new("Original", 10);
         repository.save(&character).expect("guardar original");
 
         character.name = "Importada".to_string();
@@ -687,7 +795,7 @@ mod tests {
     fn character_json_export_and_import_round_trip() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
-        let mut character = Character::new("Aventurero");
+        let mut character = Character::new("Aventurero", 10);
         character
             .advancement_history
             .push(risus_core::AdvancementRecord {
@@ -740,7 +848,7 @@ mod tests {
     fn saves_recovers_and_discards_an_unsaved_draft() {
         let directory = tempdir().expect("directorio temporal");
         let repository = JsonCharacterRepository::new(directory.path());
-        let character = Character::new("Borrador");
+        let character = Character::new("Borrador", 10);
 
         repository.save_draft(&character).expect("guardar borrador");
         assert_eq!(

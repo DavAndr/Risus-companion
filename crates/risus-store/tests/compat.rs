@@ -22,7 +22,7 @@ fn loads_v1_and_v2_with_compatible_defaults() {
         .import_json(&serde_json::to_vec(&v1).expect("serializar v1"))
         .expect("cargar v1");
     assert_eq!(v1.schema_version, CHARACTER_SCHEMA_VERSION);
-    assert_eq!(v1.creation_budget, Some(10));
+    assert_eq!(v1.creation_budget, 10);
     assert!(v1.advancement_history.is_empty());
 
     let v2 = repository
@@ -33,13 +33,13 @@ fn loads_v1_and_v2_with_compatible_defaults() {
         CharacterId::parse("00000000-0000-0000-0000-000000000002").expect("UUID")
     );
     assert_eq!(v2.name, "Maga");
-    assert_eq!(v2.creation_budget, Some(12));
+    assert_eq!(v2.creation_budget, 12);
     assert_eq!(v2.advancement_history.len(), 1);
 
     let null_budget = repository
         .import_json(&fixture("character_v2_null_budget.json"))
         .expect("cargar presupuesto null");
-    assert_eq!(null_budget.creation_budget, None);
+    assert_eq!(null_budget.creation_budget, 10);
 }
 
 #[test]
@@ -64,17 +64,21 @@ fn settings_round_trip_preserves_flat_keys() {
     .expect("copiar ajustes");
 
     let settings = repository.load_settings().expect("cargar ajustes");
-    assert_eq!(settings.base_creation_dice, 12);
-    assert_eq!(settings.max_cliche_dice, 5);
-    assert_eq!(settings.max_hooks, 4);
-    assert!(settings.gm_mode);
+    assert_eq!(settings.creation.base_creation_dice, 12);
+    assert_eq!(settings.creation.max_cliche_dice, 5);
+    assert_eq!(settings.creation.max_hooks, 4);
+    assert!(settings.creation.gm_mode);
     assert!(!settings.dark_theme);
 
     repository
         .save_settings(&settings)
         .expect("reescribir ajustes");
-    let before: serde_json::Value =
+    let mut before: serde_json::Value =
         serde_json::from_slice(&fixture("settings.json")).expect("fixture válido");
+    before
+        .as_object_mut()
+        .expect("objeto de ajustes")
+        .insert("schema_version".to_string(), serde_json::json!(1));
     let after: serde_json::Value = serde_json::from_slice(
         &fs::read(directory.path().join("settings.json")).expect("leer ajustes"),
     )

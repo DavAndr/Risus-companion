@@ -8,10 +8,12 @@ use std::path::PathBuf;
 
 use directories::ProjectDirs;
 use risus_core::{
-    AdvancementError, AdvancementMode, AppSettings, Character, CharacterId, Cliche, Severity,
+    AdvancementError, AdvancementMode, Character, CharacterId, Cliche, CreationSettings, Severity,
     adjust_scene_dice, apply_advancement, roll_d6, validate_character,
 };
-use risus_store::{CharacterStorage, JsonCharacterRepository, MAX_IMPORT_BYTES, StoreError};
+use risus_store::{
+    AppSettings, CharacterStorage, JsonCharacterRepository, MAX_IMPORT_BYTES, StoreError,
+};
 use slint::{ModelRc, VecModel};
 
 #[cfg(target_os = "android")]
@@ -261,8 +263,8 @@ fn connect_callbacks(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState
         let state = Rc::clone(state);
         window.on_create_character(move || {
             if let Some(window) = weak.upgrade() {
-                let mut character = Character::new("");
-                character.creation_budget = Some(state.borrow().settings.base_creation_dice);
+                let mut character =
+                    Character::new("", state.borrow().settings.creation.base_creation_dice);
                 character.cliches.push(Cliche::new(""));
                 open_editor(&window, &state, character);
             }
@@ -1105,7 +1107,7 @@ fn roll_advancement(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>
         set_error(window, "No se encontró el cliché elegido.");
         return;
     };
-    let results = match roll_d6(u16::from(cliche.dice)) {
+    let results = match roll_d6(u32::from(cliche.dice)) {
         Ok(results) => results,
         Err(error) => {
             set_error(window, &error.to_string());
@@ -1261,44 +1263,47 @@ fn advancement_mode_code(mode: AdvancementMode) -> i32 {
 fn open_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     let settings = state.borrow().settings;
     window.set_error_message("".into());
-    window.set_settings_base_dice(settings.base_creation_dice.to_string().into());
-    window.set_settings_max_cliche_dice(settings.max_cliche_dice.to_string().into());
-    window.set_settings_max_hooks(settings.max_hooks.to_string().into());
-    window.set_settings_gm_mode(settings.gm_mode);
+    window.set_settings_base_dice(settings.creation.base_creation_dice.to_string().into());
+    window.set_settings_max_cliche_dice(settings.creation.max_cliche_dice.to_string().into());
+    window.set_settings_max_hooks(settings.creation.max_hooks.to_string().into());
+    window.set_settings_gm_mode(settings.creation.gm_mode);
     window.set_settings_dark_theme(settings.dark_theme);
     window.set_screen(4);
 }
 
 fn save_settings(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     let settings = AppSettings {
-        base_creation_dice: match window.get_settings_base_dice().trim().parse::<u16>() {
-            Ok(value) => value,
-            Err(_) => {
-                set_error(
-                    window,
-                    "El presupuesto base debe ser un entero entre 0 y 65535.",
-                );
-                return;
-            }
+        schema_version: 1,
+        creation: CreationSettings {
+            base_creation_dice: match window.get_settings_base_dice().trim().parse::<u32>() {
+                Ok(value) => value,
+                Err(_) => {
+                    set_error(
+                        window,
+                        "El presupuesto base debe ser un entero entre 0 y 65535.",
+                    );
+                    return;
+                }
+            },
+            max_cliche_dice: match window.get_settings_max_cliche_dice().trim().parse::<u8>() {
+                Ok(value @ 1..=6) => value,
+                _ => {
+                    set_error(window, "El tope por cliché debe estar entre 1 y 6.");
+                    return;
+                }
+            },
+            max_hooks: match window.get_settings_max_hooks().trim().parse::<u32>() {
+                Ok(value) => value,
+                Err(_) => {
+                    set_error(
+                        window,
+                        "El máximo de Hooks debe ser un entero entre 0 y 65535.",
+                    );
+                    return;
+                }
+            },
+            gm_mode: window.get_settings_gm_mode(),
         },
-        max_cliche_dice: match window.get_settings_max_cliche_dice().trim().parse::<u8>() {
-            Ok(value @ 1..=6) => value,
-            _ => {
-                set_error(window, "El tope por cliché debe estar entre 1 y 6.");
-                return;
-            }
-        },
-        max_hooks: match window.get_settings_max_hooks().trim().parse::<u16>() {
-            Ok(value) => value,
-            Err(_) => {
-                set_error(
-                    window,
-                    "El máximo de Hooks debe ser un entero entre 0 y 65535.",
-                );
-                return;
-            }
-        },
-        gm_mode: window.get_settings_gm_mode(),
         dark_theme: window.get_settings_dark_theme(),
     };
 
@@ -1401,7 +1406,7 @@ fn roll_selected_cliche(window: &MainWindow, state: &Rc<std::cell::RefCell<AppSt
         set_error(window, "El cliché seleccionado tiene cero dados.");
         return;
     }
-    match roll_d6(u16::from(current_dice)) {
+    match roll_d6(u32::from(current_dice)) {
         Ok(dice) => {
             window.set_error_message("".into());
             show_roll_outcome(window, dice);
@@ -1466,14 +1471,9 @@ fn open_editor(
         app_state.dirty = false;
     }
     window.set_character_name(character.name.into());
-    window.set_character_budget(
-        character
-            .creation_budget
-            .map_or_else(String::new, |budget| budget.to_string())
-            .into(),
-    );
+    window.set_character_budget(character.creation_budget.to_string().into());
     window.set_character_tale(character.tale.unwrap_or_default().into());
-    window.set_lucky_shots_dice(i32::from(character.lucky_shots_dice));
+    window.set_lucky_shots_dice(to_slint_int(character.lucky_shots_dice));
     window.set_screen(1);
     window.set_show_unsaved_confirmation(false);
     set_cliche_model(window, &character.cliches);
@@ -1503,7 +1503,7 @@ fn open_character_view(window: &MainWindow, state: &Rc<std::cell::RefCell<AppSta
     window.set_view_lucky_shots_total(to_slint_int(character.lucky_shots_total()));
     window.set_view_name(character.name.into());
     window.set_view_tale(character.tale.as_deref().unwrap_or_default().into());
-    window.set_view_lucky_shots_dice(i32::from(character.lucky_shots_dice));
+    window.set_view_lucky_shots_dice(to_slint_int(character.lucky_shots_dice));
     window.set_view_lucky_shots_used(to_slint_int(character.lucky_shots_used));
     set_cliche_model(window, &character.cliches);
     set_hook_model(window, &character.hooks);
@@ -1570,7 +1570,7 @@ fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
         return;
     };
 
-    let settings = state.borrow().settings.creation_rules();
+    let settings = state.borrow().settings.creation;
     let issues = validate_character(&character, &settings);
     set_validation_model(window, &issues);
     if issues.iter().any(|issue| issue.severity == Severity::Error) {
@@ -1640,7 +1640,7 @@ fn update_draft_from_fields(window: &MainWindow, state: &Rc<std::cell::RefCell<A
         let tale = window.get_character_tale().to_string();
         draft.tale = (!tale.trim().is_empty()).then_some(tale);
         let lucky_shots_dice = window.get_lucky_shots_dice();
-        if let Ok(lucky_shots_dice) = u16::try_from(lucky_shots_dice) {
+        if let Ok(lucky_shots_dice) = u32::try_from(lucky_shots_dice) {
             draft.lucky_shots_dice = lucky_shots_dice;
         } else {
             set_error(window, "La cantidad de dados de Lucky Shots no es válida.");
@@ -1655,13 +1655,13 @@ fn update_creation_budget(
     value: &str,
 ) -> bool {
     const INVALID_BUDGET_MESSAGE: &str =
-        "El presupuesto debe ser un número entero entre 0 y 65535.";
+        "El presupuesto debe ser un número entero entre 0 y 4294967295.";
     let value = value.trim();
     let budget = if value.is_empty() {
-        None
+        10
     } else {
-        match value.parse::<u16>() {
-            Ok(budget) => Some(budget),
+        match value.parse::<u32>() {
+            Ok(budget) => budget,
             Err(_) => {
                 set_error(window, INVALID_BUDGET_MESSAGE);
                 return false;
@@ -1840,7 +1840,7 @@ fn adjust_lucky_shot_dice(
         } else {
             draft.lucky_shots_dice = draft.lucky_shots_dice.saturating_sub(1);
         }
-        window.set_lucky_shots_dice(i32::from(draft.lucky_shots_dice));
+        window.set_lucky_shots_dice(to_slint_int(draft.lucky_shots_dice));
         app_state.dirty = true;
     }
     refresh_editor_feedback(window, state);
@@ -1853,7 +1853,7 @@ fn refresh_editor_feedback(window: &MainWindow, state: &Rc<std::cell::RefCell<Ap
         window.set_validation_issues(ModelRc::new(VecModel::from(Vec::<ValidationItem>::new())));
         return;
     };
-    let settings = state.borrow().settings.creation_rules();
+    let settings = state.borrow().settings.creation;
     let budget = character.budget();
     window.set_budget_spent(to_slint_int(budget.spent));
     window.set_budget_total(to_slint_int(budget.total));
@@ -1978,9 +1978,9 @@ pub fn android_main(app: slint::android::AndroidApp) {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use risus_core::{AppSettings, Character};
+    use risus_core::Character;
     use risus_store::{
-        CharacterListing, CharacterRepository, CharacterStorage, DraftRepository,
+        AppSettings, CharacterListing, CharacterRepository, CharacterStorage, DraftRepository,
         SettingsRepository, StoreError,
     };
 
@@ -2014,7 +2014,7 @@ mod tests {
             Ok(Vec::new())
         }
         fn import_json(&self, _contents: &[u8]) -> Result<Character, StoreError> {
-            Ok(Character::new("Importada"))
+            Ok(Character::new("Importada", 10))
         }
     }
 
@@ -2103,13 +2103,13 @@ mod tests {
         });
         let mut saver = DraftSaver::new(storage);
         for index in 0..5 {
-            saver.mark_changed(Character::new(format!("Borrador {index}")));
+            saver.mark_changed(Character::new(format!("Borrador {index}"), 10));
         }
         assert_eq!(*count.borrow(), 0);
         saver.flush().expect("flush de borrador");
         assert_eq!(*count.borrow(), 1);
 
-        saver.mark_changed(Character::new("Cancelado"));
+        saver.mark_changed(Character::new("Cancelado", 10));
         saver.cancel();
         saver.flush().expect("flush cancelado");
         assert_eq!(*count.borrow(), 1);

@@ -56,3 +56,10 @@
 - Decisiones: `MAX_IMPORT_BYTES` vive en el store y `import_json` migra, detecta colisiones UUID, asigna otro ID y guarda; escritorio y Android usan la constante.
 - Desvíos: ninguno.
 - Pendientes manuales: ninguno.
+
+## Pasos 6–11
+
+- Estado: completado
+- Decisiones: avances consolidados y por índice; ajustes separados en `risus-store` con `CreationSettings` plano; validaciones obsoletas eliminadas; anchos numéricos ampliados; presupuesto de creación no opcional con migración legacy; Tale normalizada; ajustes con `schema_version` y migración de personajes por `serde_json::Value`.
+- Desvíos: se realizó una serie funcional única tras los commits 4–5; la validación final cubre el conjunto completo.
+- Pendientes manuales: ninguno.

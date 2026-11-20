@@ -1,51 +1,38 @@
 use serde::{Deserialize, Serialize};
 
-use crate::CreationSettings;
-
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
-pub struct AppSettings {
-    pub base_creation_dice: u16,
+pub struct CreationSettings {
+    pub base_creation_dice: u32,
     pub max_cliche_dice: u8,
-    pub max_hooks: u16,
+    pub max_hooks: u32,
     pub gm_mode: bool,
-    pub dark_theme: bool,
 }
 
-impl AppSettings {
-    pub fn creation_rules(self) -> CreationSettings {
-        CreationSettings {
-            max_cliche_dice: self.max_cliche_dice,
-            max_hooks: self.max_hooks,
-            gm_mode: self.gm_mode,
-        }
-    }
-
+impl CreationSettings {
     pub fn is_valid(self) -> bool {
         (1..=6).contains(&self.max_cliche_dice)
     }
 }
 
-impl Default for AppSettings {
+impl Default for CreationSettings {
     fn default() -> Self {
         Self {
             base_creation_dice: 10,
             max_cliche_dice: 4,
             max_hooks: 2,
             gm_mode: false,
-            dark_theme: true,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::AppSettings;
+    use super::CreationSettings;
 
     #[test]
     fn settings_defaults_are_the_game_creation_defaults() {
-        let settings = AppSettings::default();
-
+        let settings = CreationSettings::default();
         assert_eq!(settings.base_creation_dice, 10);
         assert_eq!(settings.max_cliche_dice, 4);
         assert_eq!(settings.max_hooks, 2);
@@ -53,9 +40,9 @@ mod tests {
     }
 
     #[test]
-    fn missing_fields_in_old_settings_use_defaults() {
-        let settings: AppSettings = serde_json::from_str("{}").expect("ajustes predeterminados");
-
-        assert_eq!(settings, AppSettings::default());
+    fn missing_fields_use_defaults() {
+        let settings: CreationSettings =
+            serde_json::from_str("{}").expect("ajustes predeterminados");
+        assert_eq!(settings, CreationSettings::default());
     }
 }
