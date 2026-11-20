@@ -84,3 +84,10 @@
 - Decisiones: se extrajo `ClicheEditor` y su modelo a `app/ui/components/cliche_editor.slint`; `main.slint` conserva `MainWindow` y los tipos compartidos.
 - Desvíos: el resto de pantallas permanece temporalmente en `main.slint`; se dividirá junto con los módulos y globals de los pasos siguientes.
 - Pendientes manuales: confirmar visualmente que no hubo cambios de apariencia.
+
+## Paso 15
+
+- Estado: completado
+- Decisiones: se separó el arranque y las áreas de navegación, estado, transferencia, avance, ajustes, herramientas y editor en módulos bajo `app/src`.
+- Desvíos: `lib.rs` aún contiene callbacks/presentación y queda por reducir en los pasos posteriores de globals y modelos.
+- Pendientes manuales: ninguno.
