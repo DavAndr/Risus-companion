@@ -91,3 +91,17 @@
 - Decisiones: se separó el arranque y las áreas de navegación, estado, transferencia, avance, ajustes, herramientas y editor en módulos bajo `app/src`.
 - Desvíos: `lib.rs` aún contiene callbacks/presentación y queda por reducir en los pasos posteriores de globals y modelos.
 - Pendientes manuales: ninguno.
+
+## Paso 16
+
+- Estado: completado
+- Decisiones: se agregó `EditorSession` con baseline/draft e `is_dirty`; `AppState` incluye sesiones opcionales de editor, juego y avance.
+- Desvíos: compatibilidad temporal con los campos `draft` y `dirty` existentes hasta integrar todas las llamadas en una sesión única.
+- Pendientes manuales: ninguno.
+
+## Paso 17
+
+- Estado: completado
+- Decisiones: se creó `CharacterLibrary` como caché privado sobre `CharacterStorage`, con operaciones de guardar, borrar, duplicar, importar y buscar.
+- Desvíos: las llamadas existentes aún usan el caché legado mientras migran a la biblioteca.
+- Pendientes manuales: ninguno.

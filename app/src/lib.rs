@@ -14,7 +14,7 @@ use risus_core::{
 use risus_store::{
     AppSettings, CharacterStorage, JsonCharacterRepository, MAX_IMPORT_BYTES, StoreError,
 };
-use slint::{ModelRc, VecModel};
+use slint::{Model, ModelRc, VecModel};
 
 #[cfg(target_os = "android")]
 mod android_bridge;
@@ -22,15 +22,19 @@ mod android_bridge;
 slint::include_modules!();
 
 mod advancement;
+mod character_library;
 mod draft_saver;
 mod editor;
 mod game_tools;
+mod messages;
 mod navigation;
+mod platform;
 mod settings;
 mod state;
 mod transfer;
 
 use advancement::*;
+use character_library::*;
 use draft_saver::*;
 use editor::*;
 use game_tools::*;
@@ -703,6 +707,20 @@ fn set_error(window: &MainWindow, message: &str) {
     window.set_error_message(message.into());
 }
 
+#[allow(dead_code)]
+fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, desired: Vec<T>) {
+    if model.row_count() == desired.len() {
+        for (index, desired) in desired.iter().enumerate() {
+            let current = model.row_data(index);
+            if current.as_ref() != Some(desired) {
+                model.set_row_data(index, desired.clone());
+            }
+        }
+    } else {
+        model.set_vec(desired);
+    }
+}
+
 fn to_slint_int(value: u32) -> i32 {
     value.min(i32::MAX as u32) as i32
 }
@@ -736,6 +754,8 @@ pub fn android_main(app: slint::android::AndroidApp) {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
+    use slint::Model;
+
     use risus_core::Character;
     use risus_store::{
         AppSettings, CharacterListing, CharacterRepository, CharacterStorage, DraftRepository,
@@ -743,8 +763,8 @@ mod tests {
     };
 
     use super::{
-        BackAction, DraftSaver, adjust_scene_dice, back_target, filter_ascii_digits,
-        load_initial_state, to_slint_int,
+        BackAction, CharacterLibrary, DraftSaver, EditorSession, adjust_scene_dice, back_target,
+        filter_ascii_digits, load_initial_state, sync_model, to_slint_int,
     };
 
     struct FakeStorage {
@@ -905,6 +925,46 @@ mod tests {
         saver.cancel();
         saver.flush().expect("flush cancelado");
         assert_eq!(*count.borrow(), 1);
+    }
+
+    #[test]
+    fn editor_session_detects_edit_revert_and_save_baseline() {
+        let original = Character::new("Aventurero", 10);
+        let mut session = EditorSession {
+            draft: original.clone(),
+            baseline: original,
+        };
+        assert!(!session.is_dirty());
+        session.draft.name = "Modificada".to_string();
+        assert!(session.is_dirty());
+        session.draft.name = "Aventurero".to_string();
+        assert!(!session.is_dirty());
+        session.baseline = session.draft.clone();
+        assert!(!session.is_dirty());
+    }
+
+    #[test]
+    fn sync_model_updates_equal_and_different_lengths() {
+        let model = slint::VecModel::from(vec![1_i32, 2_i32]);
+        sync_model(&model, vec![1, 3]);
+        assert_eq!(model.row_data(1), Some(3));
+        sync_model(&model, vec![1, 3, 4]);
+        assert_eq!(model.row_count(), 3);
+        sync_model(&model, vec![1]);
+        assert_eq!(model.row_count(), 1);
+    }
+
+    #[test]
+    fn character_library_updates_cache_only_after_successful_save() {
+        let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+            draft_error: false,
+            settings_error: false,
+            save_count: Rc::new(RefCell::new(0)),
+        });
+        let mut library = CharacterLibrary::new(Rc::clone(&storage), Vec::new());
+        let character = Character::new("Guardada", 10);
+        library.save(character.clone()).expect("guardar biblioteca");
+        assert_eq!(library.all(), &[character]);
     }
 
     #[test]

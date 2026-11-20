@@ -7,6 +7,10 @@ pub(crate) fn open_editor(
     {
         let mut app_state = state.borrow_mut();
         app_state.draft = Some(character.clone());
+        app_state.editor = Some(EditorSession {
+            draft: character.clone(),
+            baseline: character.clone(),
+        });
         app_state.dirty = false;
     }
     window.set_character_name(character.name.into());
@@ -177,7 +181,16 @@ pub(crate) fn persist_current_draft(
 ) {
     let draft = state.borrow().draft.clone();
     if let Some(draft) = draft {
-        state.borrow_mut().draft_saver.mark_changed(draft);
+        if let Ok(mut app_state) = state.try_borrow_mut() {
+            app_state.dirty = app_state
+                .editor
+                .as_ref()
+                .is_none_or(|session| session.baseline != draft);
+            if let Some(session) = app_state.editor.as_mut() {
+                session.draft = draft.clone();
+            }
+            app_state.draft_saver.mark_changed(draft);
+        }
     } else {
         state.borrow_mut().draft_saver.cancel();
     }
