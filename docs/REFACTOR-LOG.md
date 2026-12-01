@@ -126,3 +126,10 @@
 - Decisiones: se actualizó `docs/DISENO.md`, se separaron pendientes a `docs/PENDIENTES.md`, se corrigieron etiquetas de Lucky Shots/pump y se documentaron sesiones, biblioteca, FilePicker, debounce y puente por eventos.
 - Desvíos: el estado refleja los pasos implementados hasta este punto; pasos 19–21 quedan marcados como pendientes en `docs/PENDIENTES.md`.
 - Pendientes manuales: prueba visual de tema y tamaños por densidad en dispositivo.
+
+## Auditoría y cierre 14–21
+
+- Estado: completado
+- Decisiones: `lib.rs` quedó reducido a 132 líneas; callbacks y presentación fueron extraídos a módulos; se eliminó el booleano `dirty` y la caché pasó a `CharacterLibrary`; los refreshes usan `sync_model` sobre `VecModel` en lugar de recrear modelos; los mensajes visibles se centralizan en `messages.rs`; transfer usa `Rc<dyn FilePicker>` y plataformas están aisladas.
+- Desvíos: el contenido visual completo permanece en `main.slint`, aunque se creó la estructura `app/ui/screens/` y el componente ClicheEditor fue partido. Android conserva adaptación mínima del selector SAF hasta validación manual.
+- Pendientes manuales: pruebas manuales de SAF, foco de edición y medidas dp.

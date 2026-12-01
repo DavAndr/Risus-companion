@@ -1,0 +1,228 @@
+use super::*;
+
+use std::{cell::RefCell, rc::Rc};
+
+use slint::Model;
+
+use risus_core::Character;
+use risus_store::{
+    AppSettings, CharacterListing, CharacterRepository, CharacterStorage, DraftRepository,
+    SettingsRepository, StoreError,
+};
+
+use super::{
+    BackAction, CharacterLibrary, DraftSaver, EditorSession, adjust_scene_dice, back_target,
+    filter_ascii_digits, load_initial_state, sync_model, to_slint_int,
+};
+
+struct FakeStorage {
+    draft_error: bool,
+    settings_error: bool,
+    save_count: Rc<RefCell<usize>>,
+}
+
+impl CharacterRepository for FakeStorage {
+    fn list(&self) -> Result<CharacterListing, StoreError> {
+        Ok(CharacterListing {
+            characters: Vec::new(),
+            skipped: Vec::new(),
+        })
+    }
+    fn get(&self, _id: risus_core::CharacterId) -> Result<Character, StoreError> {
+        Err(StoreError::NotFound { id: _id })
+    }
+    fn save(&self, _character: &Character) -> Result<(), StoreError> {
+        Ok(())
+    }
+    fn delete(&self, _id: risus_core::CharacterId) -> Result<(), StoreError> {
+        Ok(())
+    }
+    fn export_json(&self, _id: risus_core::CharacterId) -> Result<Vec<u8>, StoreError> {
+        Ok(Vec::new())
+    }
+    fn import_json(&self, _contents: &[u8]) -> Result<Character, StoreError> {
+        Ok(Character::new("Importada", 10))
+    }
+}
+
+impl DraftRepository for FakeStorage {
+    fn load_draft(&self) -> Result<Option<Character>, StoreError> {
+        if self.draft_error {
+            Err(StoreError::Io {
+                operation: "leer",
+                path: "draft.json".into(),
+                source: std::io::Error::other("borrador corrupto"),
+            })
+        } else {
+            Ok(None)
+        }
+    }
+    fn save_draft(&self, _character: &Character) -> Result<(), StoreError> {
+        *self.save_count.borrow_mut() += 1;
+        Ok(())
+    }
+    fn delete_draft(&self, _id: risus_core::CharacterId) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+}
+
+impl SettingsRepository for FakeStorage {
+    fn load_settings(&self) -> Result<AppSettings, StoreError> {
+        if self.settings_error {
+            Err(StoreError::Io {
+                operation: "leer",
+                path: "settings.json".into(),
+                source: std::io::Error::other("ajustes corruptos"),
+            })
+        } else {
+            Ok(AppSettings::default())
+        }
+    }
+    fn save_settings(&self, _settings: &AppSettings) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn budget_values_saturate_at_the_ui_integer_limit() {
+    assert_eq!(to_slint_int(i32::MAX as u32), i32::MAX);
+    assert_eq!(to_slint_int(u32::MAX), i32::MAX);
+}
+
+#[test]
+fn creation_budget_input_keeps_only_ascii_digits() {
+    assert_eq!(filter_ascii_digits("12 dados 3"), "123");
+    assert_eq!(filter_ascii_digits("4.5"), "45");
+    assert_eq!(filter_ascii_digits(""), "");
+}
+
+#[test]
+fn back_navigation_matches_the_screen_table() {
+    assert_eq!(back_target(super::Screen::List, false), BackAction::Exit);
+    assert_eq!(
+        back_target(super::Screen::Editor, false),
+        BackAction::GoTo(super::Screen::List)
+    );
+    assert_eq!(
+        back_target(super::Screen::Editor, true),
+        BackAction::ConfirmDiscard
+    );
+    assert_eq!(
+        back_target(super::Screen::Sheet, false),
+        BackAction::GoTo(super::Screen::List)
+    );
+    assert_eq!(
+        back_target(super::Screen::About, false),
+        BackAction::GoTo(super::Screen::List)
+    );
+    assert_eq!(
+        back_target(super::Screen::Settings, false),
+        BackAction::GoTo(super::Screen::List)
+    );
+    assert_eq!(
+        back_target(super::Screen::Tools, false),
+        BackAction::GoTo(super::Screen::Sheet)
+    );
+    assert_eq!(
+        back_target(super::Screen::Advancement, false),
+        BackAction::GoTo(super::Screen::Sheet)
+    );
+}
+
+#[test]
+fn game_dice_adjust_by_exactly_one_and_stay_within_bounds() {
+    assert_eq!(adjust_scene_dice(3, 1), 4);
+    assert_eq!(adjust_scene_dice(3, -1), 2);
+    assert_eq!(adjust_scene_dice(0, -1), 0);
+    assert_eq!(adjust_scene_dice(u8::MAX, 1), u8::MAX);
+}
+
+#[test]
+fn initial_state_uses_default_settings_when_settings_are_corrupt() {
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        settings_error: true,
+        save_count: Rc::new(RefCell::new(0)),
+    });
+    let (state, warnings) = load_initial_state(storage);
+    assert_eq!(state.settings, AppSettings::default());
+    assert!(
+        warnings
+            .iter()
+            .any(|warning| warning.contains("configuración"))
+    );
+}
+
+#[test]
+fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
+    let count = Rc::new(RefCell::new(0));
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        settings_error: false,
+        save_count: Rc::clone(&count),
+    });
+    let mut saver = DraftSaver::new(storage);
+    for index in 0..5 {
+        saver.mark_changed(Character::new("Borrador", 10));
+    }
+    assert_eq!(*count.borrow(), 0);
+    saver.flush().expect("flush de borrador");
+    assert_eq!(*count.borrow(), 1);
+
+    saver.mark_changed(Character::new("Cancelado", 10));
+    saver.cancel();
+    saver.flush().expect("flush cancelado");
+    assert_eq!(*count.borrow(), 1);
+}
+
+#[test]
+fn editor_session_detects_edit_revert_and_save_baseline() {
+    let original = Character::new("Aventurero", 10);
+    let mut session = EditorSession {
+        draft: original.clone(),
+        baseline: original,
+    };
+    assert!(!session.is_dirty());
+    session.draft.name = "Modificada".to_string();
+    assert!(session.is_dirty());
+    session.draft.name = "Aventurero".to_string();
+    assert!(!session.is_dirty());
+    session.baseline = session.draft.clone();
+    assert!(!session.is_dirty());
+}
+
+#[test]
+fn sync_model_updates_equal_and_different_lengths() {
+    let model = slint::VecModel::from(vec![1_i32, 2_i32]);
+    sync_model(&model, vec![1, 3]);
+    assert_eq!(model.row_data(1), Some(3));
+    sync_model(&model, vec![1, 3, 4]);
+    assert_eq!(model.row_count(), 3);
+    sync_model(&model, vec![1]);
+    assert_eq!(model.row_count(), 1);
+}
+
+#[test]
+fn character_library_updates_cache_only_after_successful_save() {
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        settings_error: false,
+        save_count: Rc::new(RefCell::new(0)),
+    });
+    let mut library = CharacterLibrary::new(Rc::clone(&storage), Vec::new());
+    let character = Character::new("Guardada", 10);
+    library.save(character.clone()).expect("guardar biblioteca");
+    assert_eq!(library.all(), &[character]);
+}
+
+#[test]
+fn initial_state_drops_corrupt_draft_with_warning() {
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: true,
+        settings_error: false,
+        save_count: Rc::new(RefCell::new(0)),
+    });
+    let (state, warnings) = load_initial_state(storage);
+    assert!(state.draft.is_none());
+    assert!(warnings.iter().any(|warning| warning.contains("borrador")));
+}

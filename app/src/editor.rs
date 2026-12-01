@@ -11,7 +11,6 @@ pub(crate) fn open_editor(
             draft: character.clone(),
             baseline: character.clone(),
         });
-        app_state.dirty = false;
     }
     window.set_character_name(character.name.into());
     window.set_character_budget(character.creation_budget.to_string().into());
@@ -34,12 +33,7 @@ pub(crate) fn open_character_view(
     let Some(id) = parse_character_id(window, id) else {
         return;
     };
-    let character = state
-        .borrow()
-        .characters
-        .iter()
-        .find(|character| character.id == id)
-        .cloned();
+    let character = state.borrow().library.get(id);
     let Some(character) = character else {
         set_error(window, "No se encontró la ficha seleccionada.");
         return;
@@ -68,10 +62,9 @@ pub(crate) fn duplicate_character(
     };
     let Some(character) = state
         .borrow()
-        .characters
-        .iter()
-        .find(|character| character.id == id)
-        .map(Character::duplicate)
+        .library
+        .get(id)
+        .map(|character| character.duplicate())
     else {
         set_error(window, "No se encontró la ficha que querías duplicar.");
         return;
@@ -85,26 +78,25 @@ pub(crate) fn delete_character(window: &MainWindow, state: &Rc<std::cell::RefCel
         return;
     };
 
-    let result = Rc::clone(&state.borrow().repository).delete(id);
+    let result = state.borrow_mut().library.delete(id);
     if let Err(error) = result {
         set_error(window, &error.to_string());
         return;
     }
 
     let mut state = state.borrow_mut();
-    state.characters.retain(|character| character.id != id);
     if state.selected_id == Some(id) {
         state.selected_id = None;
     }
     state.draft = None;
-    state.dirty = false;
+
     window.set_show_delete_confirmation(false);
     window.set_screen(Screen::List);
     window.set_selected_character_id("".into());
     window.set_pending_delete_id("".into());
     window.set_error_message("".into());
     window.set_recovered_draft(false);
-    refresh_character_list(window, &state.characters);
+    refresh_character_list(window, state.library.all());
 }
 
 pub(crate) fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
@@ -130,7 +122,7 @@ pub(crate) fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppS
 
     let id = character.id;
     save_character_to_repository(window, state, character);
-    refresh_character_list(window, &state.borrow().characters);
+    refresh_character_list(window, state.borrow().library.all());
     if window.get_error_message().is_empty() {
         state.borrow_mut().draft_saver.cancel();
         let repository = Rc::clone(&state.borrow().repository);
@@ -140,11 +132,11 @@ pub(crate) fn save_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppS
         }
         let mut state = state.borrow_mut();
         state.draft = None;
-        state.dirty = false;
+
         window.set_show_unsaved_confirmation(false);
         window.set_screen(Screen::List);
         window.set_recovered_draft(false);
-        refresh_character_list(window, &state.characters);
+        refresh_character_list(window, state.library.all());
     }
 }
 
@@ -153,25 +145,12 @@ pub(crate) fn save_character_to_repository(
     state: &Rc<std::cell::RefCell<AppState>>,
     character: Character,
 ) {
-    let result = Rc::clone(&state.borrow().repository).save(&character);
+    let result = state.borrow_mut().library.save(character.clone());
     if let Err(error) = result {
         set_error(window, &error.to_string());
         return;
     }
 
-    let mut state = state.borrow_mut();
-    if let Some(existing) = state
-        .characters
-        .iter_mut()
-        .find(|existing| existing.id == character.id)
-    {
-        *existing = character;
-    } else {
-        state.characters.push(character);
-    }
-    state
-        .characters
-        .sort_by_key(|item| item.name.to_lowercase());
     window.set_error_message("".into());
 }
 
@@ -182,10 +161,6 @@ pub(crate) fn persist_current_draft(
     let draft = state.borrow().draft.clone();
     if let Some(draft) = draft {
         if let Ok(mut app_state) = state.try_borrow_mut() {
-            app_state.dirty = app_state
-                .editor
-                .as_ref()
-                .is_none_or(|session| session.baseline != draft);
             if let Some(session) = app_state.editor.as_mut() {
                 session.draft = draft.clone();
             }
@@ -211,7 +186,6 @@ pub(crate) fn update_draft_from_fields(
         } else {
             set_error(window, "La cantidad de dados de Lucky Shots no es válida.");
         }
-        state.dirty = true;
     }
 }
 
@@ -241,7 +215,6 @@ pub(crate) fn update_creation_budget(
         return false;
     };
     draft.creation_budget = budget;
-    app_state.dirty = true;
     if window.get_error_message() == INVALID_BUDGET_MESSAGE {
         window.set_error_message("".into());
     }
@@ -269,7 +242,6 @@ pub(crate) fn update_cliche(
             return;
         };
         update(cliche);
-        state.dirty = true;
     }
     refresh_editor_feedback(window, state);
     persist_current_draft(window, state);
@@ -306,7 +278,6 @@ pub(crate) fn move_cliche(
             return;
         }
         draft.cliches.swap(index, destination);
-        app_state.dirty = true;
     }
     refresh_cliche_model(window, state);
     refresh_editor_feedback(window, state);
@@ -333,7 +304,6 @@ pub(crate) fn remove_cliche(
             return;
         }
         draft.cliches.remove(index);
-        app_state.dirty = true;
     }
     refresh_cliche_model(window, state);
     refresh_editor_feedback(window, state);
@@ -361,7 +331,6 @@ pub(crate) fn update_hook(
             return;
         };
         *hook = value;
-        app_state.dirty = true;
     }
     refresh_editor_feedback(window, state);
     persist_current_draft(window, state);
@@ -387,7 +356,6 @@ pub(crate) fn remove_hook(
             return;
         }
         draft.hooks.remove(index);
-        app_state.dirty = true;
     }
     refresh_hook_model(window, state);
     refresh_editor_feedback(window, state);
@@ -415,7 +383,6 @@ pub(crate) fn adjust_lucky_shot_dice(
             draft.lucky_shots_dice = draft.lucky_shots_dice.saturating_sub(1);
         }
         window.set_lucky_shots_dice(to_slint_int(draft.lucky_shots_dice));
-        app_state.dirty = true;
     }
     refresh_editor_feedback(window, state);
     persist_current_draft(window, state);
@@ -427,7 +394,10 @@ pub(crate) fn refresh_editor_feedback(
 ) {
     let character = state.borrow().draft.clone();
     let Some(character) = character else {
-        window.set_validation_issues(ModelRc::new(VecModel::from(Vec::<ValidationItem>::new())));
+        let model = window.get_validation_issues();
+        if let Some(existing) = model.as_any().downcast_ref::<VecModel<ValidationItem>>() {
+            sync_model(existing, Vec::<ValidationItem>::new());
+        }
         return;
     };
     let settings = state.borrow().settings.creation;

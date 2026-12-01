@@ -1,14 +1,7 @@
 use super::*;
 pub(crate) fn open_game_tools(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     let selected_id = state.borrow().selected_id;
-    let Some(character) = selected_id.and_then(|id| {
-        state
-            .borrow()
-            .characters
-            .iter()
-            .find(|character| character.id == id)
-            .cloned()
-    }) else {
+    let Some(character) = selected_id.and_then(|id| state.borrow().library.get(id)) else {
         set_error(window, "No se encontró la ficha seleccionada.");
         return;
     };
@@ -98,18 +91,13 @@ pub(crate) fn roll_selected_cliche(window: &MainWindow, state: &Rc<std::cell::Re
 
 pub(crate) fn selected_character(state: &Rc<std::cell::RefCell<AppState>>) -> Option<Character> {
     let state = state.borrow();
-    state
-        .selected_id
-        .and_then(|id| state.characters.iter().find(|character| character.id == id))
-        .cloned()
+    state.selected_id.and_then(|id| state.library.get(id))
 }
 
 pub(crate) fn refresh_game_cliches(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     let game_items = {
         let state = state.borrow();
-        let character = state
-            .selected_id
-            .and_then(|id| state.characters.iter().find(|character| character.id == id));
+        let character = state.selected_id.and_then(|id| state.library.get(id));
         character.map(|character| {
             character
                 .cliches
@@ -125,7 +113,11 @@ pub(crate) fn refresh_game_cliches(window: &MainWindow, state: &Rc<std::cell::Re
                 .collect::<Vec<_>>()
         })
     };
-    window.set_game_cliches(ModelRc::new(VecModel::from(game_items.unwrap_or_default())));
+    let items = game_items.unwrap_or_default();
+    let model = window.get_game_cliches();
+    if let Some(existing) = model.as_any().downcast_ref::<VecModel<GameClicheItem>>() {
+        sync_model(existing, items);
+    }
 }
 
 pub(crate) fn show_roll_outcome(window: &MainWindow, dice: Vec<u8>) {

@@ -462,7 +462,7 @@ incluye el código generado. `MainWindow` conserva pantalla, banner, diálogos y
 estado global compartido. Las áreas exponen globals Slint (`ListLogic`,
 `EditorLogic`, `SheetLogic`, `GameLogic`, `AdvancementLogic`, `SettingsLogic` y
 `TransferLogic`). Rust conecta sus callbacks desde los módulos de app.
-`Theme` centraliza colores y tamaños; `CharacterCard`, `ClicheItem`, `HookItem`,
+`Theme` centraliza colores y tamaños; la estructura `app/ui/screens/` aloja módulos por pantalla y `ClicheEditor` fue separado a componentes. `CharacterCard`, `ClicheItem`, `HookItem`,
 `ValidationItem`, `GameClicheItem` y los tipos de avance son estructuras de
 presentación Slint, no tipos de dominio. `AppState` usa `Rc<RefCell<_>>` y
 sesiones opcionales; `ClicheEditor` vive en `app/ui/components/`.

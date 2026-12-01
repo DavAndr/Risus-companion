@@ -9,7 +9,7 @@
 3. Completar externalización de los mensajes escritos directamente en Rust y validar la interfaz con lector de pantalla, teclado y medidas en `dp`.
 4. Especificar y probar el ciclo de vida Android para rotación, suspensión, recreación de actividad y proceso terminado, incluyendo operaciones SAF pendientes.
 5. Agregar pruebas de integración de UI, Android/SAF y las reglas de juego todavía no modeladas.
-6. Completar los pasos 19–21 del refactor: modelos Slint in situ, mensajes centralizados y abstracción final de plataforma.
+6. Completar la validación manual de las medidas dp, foco de campos y operaciones SAF después de cerrar los pasos 19–21.
 
 ## Preguntas abiertas
 

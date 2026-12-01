@@ -1,4 +1,5 @@
 use super::*;
+use crate::messages::UiMessage;
 pub(crate) fn open_advancement(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     let Some(character) = selected_character(state) else {
         set_error(window, "No se encontró la ficha para registrar avances.");
@@ -41,13 +42,7 @@ pub(crate) fn set_advancement_mode(
     window.set_advancement_mode(advancement_mode_code(mode));
     if let Some(character) = app_state
         .selected_id
-        .and_then(|id| {
-            app_state
-                .characters
-                .iter()
-                .find(|character| character.id == id)
-        })
-        .cloned()
+        .and_then(|id| app_state.library.get(id))
     {
         drop(app_state);
         refresh_advancement_models(window, state, &character);
@@ -139,14 +134,13 @@ pub(crate) fn roll_advancement(
                 .collect::<Vec<_>>()
                 .join(", ");
             let text = if record.mode == AdvancementMode::NewCliche {
-                format!(
-                    "Resultados: {results_text}. Se agregó {} (1).",
-                    record.cliche_name
-                )
+                UiMessage::advancement_new_cliche(&results_text, &record.cliche_name)
             } else {
-                format!(
-                    "Resultados: {results_text}. {} sube de {} a {} dados.",
-                    record.cliche_name, record.previous_dice, record.new_dice
+                UiMessage::advancement_increased(
+                    &results_text,
+                    &record.cliche_name,
+                    record.previous_dice,
+                    record.new_dice,
                 )
             };
             {
@@ -169,7 +163,7 @@ pub(crate) fn roll_advancement(
                 .collect::<Vec<_>>()
                 .join(", ");
             if let Some(result) = state.borrow_mut().advancement_results.get_mut(index) {
-                *result = format!("Resultados: {results_text}. No avanza.");
+                *result = UiMessage::advancement_failed(&results_text);
             }
         }
         Err(error) => {
@@ -191,21 +185,15 @@ pub(crate) fn save_advanced_character(
         set_error(window, &error.to_string());
         return false;
     }
-    let mut state = state.borrow_mut();
-    let Some(existing) = state
-        .characters
-        .iter_mut()
-        .find(|existing| existing.id == character.id)
-    else {
+    if state.borrow_mut().library.save(character.clone()).is_err() {
         set_error(
             window,
             "No se encontró la ficha que se estaba actualizando.",
         );
         return false;
-    };
-    *existing = character.clone();
+    }
     window.set_error_message("".into());
-    refresh_character_list(window, &state.characters);
+    refresh_character_list(window, state.borrow().library.all());
     true
 }
 
@@ -232,7 +220,13 @@ pub(crate) fn refresh_advancement_models(
             result: results.get(index).cloned().unwrap_or_default().into(),
         })
         .collect::<Vec<_>>();
-    window.set_advancement_cliches(ModelRc::new(VecModel::from(cliches)));
+    let model = window.get_advancement_cliches();
+    if let Some(existing) = model
+        .as_any()
+        .downcast_ref::<VecModel<AdvancementClicheItem>>()
+    {
+        sync_model(existing, cliches);
+    }
     let history = character
         .advancement_history
         .iter()
@@ -252,7 +246,13 @@ pub(crate) fn refresh_advancement_models(
             mode: advancement_mode_code(record.mode),
         })
         .collect::<Vec<_>>();
-    window.set_advancement_history(ModelRc::new(VecModel::from(history)));
+    let model = window.get_advancement_history();
+    if let Some(existing) = model
+        .as_any()
+        .downcast_ref::<VecModel<AdvancementHistoryItem>>()
+    {
+        sync_model(existing, history);
+    }
 }
 
 pub(crate) fn advancement_mode_code(mode: AdvancementMode) -> i32 {
