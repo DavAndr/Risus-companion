@@ -98,7 +98,6 @@ pub(crate) fn load_initial_state(storage: Rc<dyn CharacterStorage>) -> (AppState
         game_cliche_signature: Vec::new(),
         game_dice: Vec::new(),
         io_pending: false,
-        #[cfg(target_os = "android")]
         advancement_challenged: Vec::new(),
         advancement_results: Vec::new(),
         advancement_mode: AdvancementMode::Adventure,

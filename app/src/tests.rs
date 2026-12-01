@@ -1,5 +1,3 @@
-use super::*;
-
 use std::{cell::RefCell, rc::Rc};
 
 use slint::Model;
@@ -162,7 +160,7 @@ fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
         save_count: Rc::clone(&count),
     });
     let mut saver = DraftSaver::new(storage);
-    for index in 0..5 {
+    for _ in 0..5 {
         saver.mark_changed(Character::new("Borrador", 10));
     }
     assert_eq!(*count.borrow(), 0);

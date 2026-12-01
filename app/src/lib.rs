@@ -1,8 +1,5 @@
 use std::{error::Error, path::Path, rc::Rc};
 
-#[cfg(not(target_os = "android"))]
-use std::io::Read;
-
 #[cfg(target_os = "android")]
 use std::path::PathBuf;
 
