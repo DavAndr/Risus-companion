@@ -18,18 +18,23 @@ pub enum GameError {
     NoDice,
 }
 
-pub fn roll_d6(dice_count: u32) -> Result<Vec<u8>, GameError> {
+pub fn roll_d6_with<R: Rng + ?Sized>(rng: &mut R, dice_count: u32) -> Result<Vec<u8>, GameError> {
     if dice_count == 0 {
         return Err(GameError::NoDice);
     }
 
-    let mut rng = rand::rng();
     Ok((0..dice_count).map(|_| rng.random_range(1..=6)).collect())
+}
+
+pub fn roll_d6(dice_count: u32) -> Result<Vec<u8>, GameError> {
+    roll_d6_with(&mut rand::rng(), dice_count)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{GameError, adjust_scene_dice, roll_d6};
+    use rand::{SeedableRng, rngs::StdRng};
+
+    use super::{GameError, adjust_scene_dice, roll_d6, roll_d6_with};
 
     #[test]
     fn random_roll_produces_the_requested_number_of_six_sided_dice() {
@@ -46,6 +51,18 @@ mod tests {
         assert_eq!(adjust_scene_dice(3, 1), 4);
         assert_eq!(adjust_scene_dice(u8::MAX, 1), u8::MAX);
         assert_eq!(adjust_scene_dice(u8::MAX, -1), 254);
+    }
+
+    #[test]
+    fn injected_rng_is_seeded_reproducible_and_has_correct_length() {
+        let mut first = StdRng::seed_from_u64(42);
+        let mut second = StdRng::seed_from_u64(42);
+        let a = roll_d6_with(&mut first, 12).expect("tirada reproducible");
+        let b = roll_d6_with(&mut second, 12).expect("tirada reproducible");
+        assert_eq!(a, b);
+        assert_eq!(a.len(), 12);
+        assert!(a.iter().all(|die| (1..=6).contains(die)));
+        assert_eq!(roll_d6_with(&mut first, 0), Err(GameError::NoDice));
     }
 
     #[test]

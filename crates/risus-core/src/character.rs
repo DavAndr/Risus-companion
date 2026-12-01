@@ -64,6 +64,7 @@ impl Cliche {
         format!("{} {}", self.name.trim(), rank)
     }
 
+    // Probado pero todavía no usado por ningún flujo de aplicación.
     pub fn dice_lost_after_pump(&self, pump_dice: u8) -> u8 {
         if self.double_pump {
             pump_dice / 2 + pump_dice % 2
