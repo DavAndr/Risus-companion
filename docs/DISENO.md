@@ -1,7 +1,8 @@
 # Diseño de Risus Companion
 
-> Referencia técnica del estado del código en la rama `main`, commit `4e6e020`.
-> Las etiquetas describen la implementación observada en ese commit, no una
+> Referencia técnica del estado del código refactorizado en la rama
+> `refactor/estructura`. La referencia base del plan es el commit `4e6e020`.
+> Las etiquetas describen la implementación observada en el estado documentado, no una
 > promesa de comportamiento futuro.
 
 ## Tabla de contenidos
@@ -21,7 +22,7 @@
 13. [Decisiones de diseño (ADR resumidas)](#13-decisiones-de-diseño-adr-resumidas)
 14. [Supuestos y reglas ambiguas](#14-supuestos-y-reglas-ambiguas)
 15. [Licencia y atribución](#15-licencia-y-atribución)
-16. [Pendientes y preguntas abiertas](#16-pendientes-y-preguntas-abiertas)
+16. [Pendientes y preguntas abiertas](./PENDIENTES.md)
 17. [Glosario](#17-glosario)
 
 ## 1. Visión general
@@ -56,9 +57,10 @@ La edición de fichas no incluye un campo de descripción general.
 
 ## 2. Estado actual por fase
 
-**[IMPLEMENTADO]** La rama actual es `main`. La secuencia de commits permite
-inferir el cierre de las cuatro fases; no se encontró una marca formal de
-release o tag.
+**[IMPLEMENTADO]** La rama de refactor actual es `refactor/estructura`, basada
+en `main`/`4e6e020`. Los pasos 0–18 y 22 fueron comprometidos; los pasos 19–21
+quedan documentados como parciales o pendientes según el estado visible del
+árbol. No se encontró una marca formal de release o tag.
 
 | Fase | Descripción | Estado observado | Commit/rama inferidos |
 |---|---|---|---|
@@ -112,7 +114,7 @@ implementados por `risus-store`.
 |---|---|
 | `risus-core` | Tipos serializables de dominio, presupuestos, ajustes, validación, tiradas d6 y aplicación de avances. No tiene dependencias de UI o filesystem. |
 | `risus-store` | Traits de almacenamiento e implementación `JsonCharacterRepository`; persistencia de fichas, borrador y configuración, migración de esquema, importación/exportación y errores de I/O. |
-| `risus-companion-app` | `MainWindow`, estado de presentación, wiring de callbacks, navegación, adaptación de modelos Slint, diálogos de escritorio y puente Android. |
+| `risus-companion-app` | `MainWindow`, módulos por área, sesiones de estado, `CharacterLibrary`, tema, modelos Slint, abstracciones de plataforma y puente Android. |
 
 **[IMPLEMENTADO]** El manifiesto de workspace fija edition `2024`,
 `resolver = "3"`, Rust mínimo `1.92`, versión `0.1.0` y
@@ -136,17 +138,28 @@ generados y `Cargo.lock`):
 │   ├── android/src/com/davandr/risuscompanion/
 │   │   └── RisusActivity.java         # NativeActivity y selector SAF
 │   ├── src/
-│   │   ├── lib.rs                     # Estado de app, callbacks y flujos
+│   │   ├── lib.rs                     # Arranque, wiring principal y presentación
 │   │   ├── main.rs                    # Entrada de escritorio
-│   │   └── android_bridge.rs          # Puente JNI y cola de eventos SAF
+│   │   ├── android_bridge.rs          # Puente JNI orientado a eventos SAF
+│   │   ├── character_library.rs       # Caché y operaciones sobre el store
+│   │   ├── state.rs                  # Estado y sesiones opcionales
+│   │   ├── draft_saver.rs             # Debounce y flush del borrador
+│   │   ├── navigation.rs/editor.rs    # Navegación y sesión de edición
+│   │   ├── game_tools.rs/advancement.rs # Herramientas y avances
+│   │   ├── settings.rs/transfer.rs    # Ajustes e importación/exportación
+│   │   ├── messages.rs                # Mensajes visibles centralizados
+│   │   └── platform/                  # Picker escritorio/Android
 │   ├── translations/es-AR.slint       # Textos y mensajes de validación
-│   └── ui/main.slint                  # Componentes, pantallas y callbacks
+│   └── ui/
+│       ├── main.slint                 # MainWindow, tipos y pantallas
+│       ├── theme.slint                # Colores y tokens de tema
+│       └── components/                # Componentes reutilizables
 ├── crates/
 │   ├── risus-core/
 │   │   └── src/
 │   │       ├── lib.rs                 # API pública y helper de avance
 │   │       ├── character.rs           # Ficha, cliché, presupuesto e historial
-│   │       ├── settings.rs            # AppSettings
+│   │       ├── settings.rs            # CreationSettings
 │   │       ├── validation.rs          # Validación y severidades
 │   │       ├── game.rs                # Tiradas d6
 │   │       └── advancement.rs         # Reglas y mutación de avances
@@ -215,15 +228,14 @@ classDiagram
         NewCliche
     }
     class AppSettings {
-        +u16 base_creation_dice
-        +u8 max_cliche_dice
-        +u16 max_hooks
-        +bool gm_mode
+        +u32 schema_version
+        +CreationSettings creation
         +bool dark_theme
     }
     class CreationSettings {
+        +u32 base_creation_dice
         +u8 max_cliche_dice
-        +u16 max_hooks
+        +u32 max_hooks
         +bool gm_mode
     }
     class RuleBudget {
@@ -237,7 +249,7 @@ classDiagram
     AdvancementRecord --> AdvancementMode
     Character --> CharacterId
     Character ..> RuleBudget : calcula
-    AppSettings ..> CreationSettings : creation_rules()
+    AppSettings *-- CreationSettings : serde flatten
 ```
 
 `CharacterId` envuelve un UUID y se serializa transparentemente. `Cliche.dice`
@@ -249,9 +261,9 @@ visualización es `Nombre (n)` o `Nombre [n]` cuando `double_pump` está activo.
 
 **[IMPLEMENTADO]**
 
-- `Character::new` crea un UUID nuevo, usa
-  `CHARACTER_SCHEMA_VERSION = 2` y deja `creation_budget` en `None`; no asigna
-  automáticamente el presupuesto global.
+- `Character::new(name, creation_budget)` crea un UUID nuevo, usa
+  `CHARACTER_SCHEMA_VERSION = 2` y recibe el presupuesto inicial; la app lo
+  toma de `settings.creation.base_creation_dice`.
 - El callback `on_create_character` de la app establece el presupuesto base
   desde `AppSettings` y agrega un cliché vacío inicial.
 - Un Hook no vacío suma un dado; una Tale no vacía suma uno. Los Hooks vacíos
@@ -261,9 +273,9 @@ visualización es `Nombre (n)` o `Nombre [n]` cuando `double_pump` está activo.
   Lucky Shots, y total base más bonus de Hooks y Tale.
 - `AdvancementRecord` conserva los avances exitosos con resultados y modo. No
   se guarda el historial de intentos fallidos.
-- `AppSettings` contiene la configuración general. `CreationSettings` es la
-  porción de reglas que consume la validación; no incluye presupuesto base ni
-  tema.
+- `AppSettings` vive en `risus-store` y contiene `creation: CreationSettings`,
+  tema oscuro y `schema_version`. `CreationSettings` vive en `risus-core` y
+  contiene presupuesto base, límites de clichés/Hooks y modo GM.
 
 **[IMPLEMENTADO]** Los dados temporales de las herramientas de juego están en
 `AppState.game_dice`, no en `Character`; por lo tanto los ajustes de +1/−1 no
@@ -282,7 +294,7 @@ resume el contexto del proyecto; no pretende ser una cita textual.
 | Regla | Base indicada en el proyecto | Implementación y estado |
 |---|---|---|
 | Clichés como rangos de d6, rango 1–6 y Tools of the Trade | `plan.md`: cliché con nombre, dados y herramientas libres. | **[IMPLEMENTADO]** `Cliche` en [`character.rs`](../crates/risus-core/src/character.rs); el rango 1–6 se verifica en `validate_character` de [`validation.rs`](../crates/risus-core/src/validation.rs). |
-| Presupuesto base de creación (por defecto 10) | Regla de creación resumida en `plan.md`; configuración prevista en `docs/REGLAS-FASE2.md`. | **[IMPLEMENTADO]** `AppSettings::default()` fija 10; cada ficha guarda su propio `creation_budget`. La app asigna el default al iniciar una ficha nueva. `Character::new` por sí solo no lo hace. |
+| Presupuesto base de creación (por defecto 10) | Regla de creación resumida en `plan.md`; configuración prevista en `docs/REGLAS-FASE2.md`. | **[IMPLEMENTADO]** `CreationSettings::default()` fija 10; cada ficha guarda su propio `creation_budget`. La app llama `Character::new(name, settings.creation.base_creation_dice)` al crear una ficha. |
 | Tope de creación por cliché, por defecto 4 | `plan.md` y `docs/SUPUESTOS.md`; configurable por el GM. | **[IMPLEMENTADO]** `max_cliche_dice` tiene default 4 y rango de configuración 1–6. `validate_character` informa `ClicheAboveCreationLimit`. |
 | Bonus por Hooks y Tale | `docs/SUPUESTOS.md`: Hook no vacío +1; Tale no vacía +1. | **[IMPLEMENTADO]** `Character::budget`; el tope de Hooks es configurable y default 2. |
 | Double-pump cuesta doble al crear; tope aplica al rango | `docs/SUPUESTOS.md`. | **[IMPLEMENTADO]** `creation_cost` duplica el gasto y la validación compara el rango, no el costo, con el tope. Es posible que un cliché [5] cueste 10 y a la vez exceda el tope normal 4. |
@@ -299,8 +311,8 @@ resume el contexto del proyecto; no pretende ser una cita textual.
 Los códigos actuales de validación incluyen `EmptyName`, `NoCliches`,
 `EmptyClicheName`, `ClicheDiceOutOfRange`,
 `ClicheAboveCreationLimit`, `EmptyHook`, `TooManyHooks`, `BudgetExceeded`,
-`UnspentBudget`, `MissingCreationBudget`, `DuplicateCliche`,
-`LuckyShotsUsageExceeded` y `UnsupportedSchemaVersion`.
+`UnspentBudget`, `DuplicateCliche` y `LuckyShotsUsageExceeded`. Las versiones
+de esquema desconocidas se rechazan en el store, no como un código de validación.
 
 ## 6. Persistencia
 
@@ -363,19 +375,23 @@ de versión de esquema propio.
 
 ### 6.3 Migración y escritura
 
-**[IMPLEMENTADO]** `migrate_character` acepta esquema 1 y lo actualiza en
-memoria a 2; el atributo `#[serde(default)]` inicializa
-`advancement_history` vacío. Si falta `creation_budget`, su valor legacy queda
-en 10 mediante `legacy_creation_budget`. Una versión desconocida produce
-`StoreError::UnsupportedSchemaVersion`. Leer o importar no reescribe por sí
-mismo el archivo original; una escritura posterior guarda el objeto ya
-migrado.
+**[IMPLEMENTADO]** La migración trabaja sobre `serde_json::Value`: una ficha
+v1 sin campos actuales se transforma a esquema 2 insertando
+`advancement_history: []` y `creation_budget: 10` cuando falten o sean `null`;
+luego deserializa `Character`. Cuando falta `schema_version`, se conserva el
+comportamiento legacy v1. Una versión mayor o inválida produce
+`StoreError::UnsupportedSchemaVersion`. La carga tolerante omite fichas inválidas
+y conserva los archivos originales; el borrador usa la misma migración.
 
-`write_atomic` escribe en un archivo temporal único en el mismo directorio,
-ejecuta `write_all` y `sync_all`, cierra el archivo y renombra el temporal al
-destino. Ante error, intenta borrar el temporal y devuelve `StoreError::AtomicWrite`.
-Este mecanismo evita exponer un JSON parcialmente escrito como destino final;
-no implementa bloqueo entre procesos ni sincronización explícita del directorio.
+`write_atomic` recibe `Durability::Full` o `Durability::Fast`. Fichas y ajustes
+usan escritura completa con `sync_all`; el borrador usa renombrado atómico sin
+`sync_all` y su guardado se agrupa con debounce en `DraftSaver`. Ante error,
+intenta borrar el temporal y devuelve `StoreError::AtomicWrite`. El mecanismo no
+implementa bloqueo entre procesos ni sincronización explícita del directorio.
+
+Los ajustes usan `CreationSettings` en `risus-core` y `AppSettings` en
+`risus-store`, con `#[serde(flatten)]`: el JSON escrito sigue plano y agrega
+`schema_version: 1` a las cinco claves anteriores.
 
 **[IMPLEMENTADO]** En importación, si el UUID ya existe en la lista cargada,
 `import_character_json` asigna otro `CharacterId` antes de guardar. La lectura
@@ -386,9 +402,9 @@ puente Android.
 
 ### 7.1 Navegación
 
-**[IMPLEMENTADO]** `MainWindow.screen` usa estos identificadores: lista `0`,
-editor `1`, ficha `2`, acerca de `3`, configuración `4`, herramientas `5` y
-avance `6`.
+**[IMPLEMENTADO]** `MainWindow.screen` usa el enum Slint `Screen`: `list`,
+`editor`, `sheet`, `about`, `settings`, `tools` y `advancement`. La navegación
+hacia atrás se resuelve con `back_target(screen, editor_dirty)`.
 
 ```mermaid
 flowchart TD
@@ -442,10 +458,14 @@ como estado de carga de una pantalla.
 ### 7.3 Integración Slint, traducciones, tema y accesibilidad
 
 **[IMPLEMENTADO]** `build.rs` compila `ui/main.slint`; `slint::include_modules!`
-incluye el código generado. `MainWindow` declara propiedades `in-out` para
-pantalla, listas/modelos, campos y resultados, y callbacks para acciones. Rust
-conecta callbacks en `connect_callbacks`, guarda el estado en `AppState` con
-`Rc<RefCell<_>>` y actualiza modelos Slint con `ModelRc`/`VecModel`.
+incluye el código generado. `MainWindow` conserva pantalla, banner, diálogos y
+estado global compartido. Las áreas exponen globals Slint (`ListLogic`,
+`EditorLogic`, `SheetLogic`, `GameLogic`, `AdvancementLogic`, `SettingsLogic` y
+`TransferLogic`). Rust conecta sus callbacks desde los módulos de app.
+`Theme` centraliza colores y tamaños; `CharacterCard`, `ClicheItem`, `HookItem`,
+`ValidationItem`, `GameClicheItem` y los tipos de avance son estructuras de
+presentación Slint, no tipos de dominio. `AppState` usa `Rc<RefCell<_>>` y
+sesiones opcionales; `ClicheEditor` vive en `app/ui/components/`.
 `CharacterCard`, `ClicheItem`, `HookItem`, `ValidationItem`,
 `GameClicheItem` y los tipos de avance son estructuras de presentación Slint,
 no tipos de dominio.
@@ -477,8 +497,9 @@ política específica de foco o ajuste de ventana documentada.
 configuración desde `CharacterStorage`, construye `AppState` y refresca el
 modelo de lista. Los callbacks modifican el borrador o el estado temporal,
 llaman a helpers de refresco y actualizan propiedades/modelos Slint. Los
-cambios de campos del editor se reflejan en `draft`, recalculan
-`RuleBudget`/validación y persisten un borrador. La ficha principal solo se
+cambios de campos del editor se reflejan en `draft` y, cuando corresponde, en
+`EditorSession.draft`, recalculan `RuleBudget`/validación y persisten un borrador
+mediante debounce. `CharacterLibrary` mantiene el caché de fichas. La ficha principal solo se
 reemplaza al guardar explícitamente.
 
 ### 8.2 Crear y guardar
@@ -631,9 +652,11 @@ Android Sharesheet con permiso de lectura del URI. El tamaño máximo de
 importación es 5 MiB.
 
 El intercambio Java/Rust se hace con JNI en `android_bridge.rs`. La respuesta
-de la actividad se convierte en `BridgeEvent`; `run_with_data_dir` drena la
-cola mediante un `slint::Timer` repetido cada 200 ms. La orientación está
-configurada en portrait. El callback `on_close_requested` navega hacia atrás
+de la actividad se convierte en `BridgeEvent` y se entrega al hilo de UI con
+`slint::invoke_from_event_loop`; un `VecDeque` mínimo conserva eventos anteriores
+al registro del manejador. No hay temporizador periódico de drenaje. La
+orientación está configurada en portrait. El callback `on_close_requested`
+navega hacia atrás
 entre pantallas y solicita confirmación al salir del editor con cambios.
 
 **[IMPLEMENTADO PARCIALMENTE]** El borrador se escribe al recibir cambios del
@@ -645,15 +668,8 @@ constituye por sí sola manejo de recreación de actividad. El comportamiento
 ante suspensión, terminación del proceso y rotación no está cubierto por tests
 del repositorio.
 
-**[IMPLEMENTADO]** El único target Android fijado por el script es ARM64
-(`aarch64-linux-android`). No se declara soporte de build para otros ABI en la
-configuración revisada.
-
-**[IMPLEMENTADO]** El `targetSdk` acordado es 37. `app/Cargo.toml`, el README y
-el manifiesto generado configuran API 37; la referencia previa a API 36 queda
-resuelta. El nivel mínimo es API 24 y la arquitectura de APK declarada es
-ARM64. La compatibilidad por `minSdk` no representa una certificación ni una
-prueba en todas las versiones de Android de la matriz.
+La matriz única de ABI y niveles Android está en 10.1: el objetivo actual es
+ARM64 (`aarch64-linux-android`), `minSdk` 24 y `targetSdk` 37.
 
 ## 11. Build, ejecución y herramientas
 
@@ -741,11 +757,16 @@ Lucky Shots.
 | Un JSON por personaje | Hacer las fichas legibles y fáciles de copiar/transferir individualmente. | **[IMPLEMENTADO]** `characters/<uuid>.json`; importación/exportación serializa una ficha. | No se eligió una base de datos ni un único archivo agregado. La enumeración inspecciona archivos JSON del directorio; no hay índice separado. |
 | Trait de repositorio | Poder reemplazar el backend sin alterar el dominio/UI. | **[IMPLEMENTADO]** `CharacterRepository`, más traits para borrador y ajustes, agrupados por `CharacterStorage`. | El formato actual concreto es JSON local. No hay una segunda implementación que pruebe la sustituibilidad en runtime. |
 | Escritura temporal + rename | Evitar dejar una ficha truncada al interrumpirse una escritura. | **[IMPLEMENTADO]** Temporal único, `sync_all`, rename y limpieza ante error. | No hay locking ni garantía documentada para múltiples escritores concurrentes. |
-| Versión de esquema dentro de la ficha | Permitir evolución del JSON. | **[IMPLEMENTADO]** `schema_version` en cada `Character`, migración 1→2 y rechazo de versiones desconocidas. | Los ajustes no llevan versión propia; la migración solo modifica en memoria hasta una escritura posterior. |
+| Versión de esquema dentro de los datos | Permitir evolución del JSON. | **[IMPLEMENTADO]** `Character.schema_version` usa migración 1→2 sobre `Value`; `AppSettings.schema_version` usa valor default 1 y rechazo de versiones mayores. | La migración conserva compatibilidad sin cambiar claves válidas. |
 | Borrador separado | Evitar que navegar fuera del editor altere inmediatamente la ficha guardada y recuperar edición interrumpida. | **[IMPLEMENTADO]** Un archivo `drafts/current.json`, autoguardado del borrador y confirmación de descarte. | Se guarda un único borrador global, no uno por ficha ni varios borradores simultáneos. |
-| Configuración global + presupuesto por ficha | Permitir que cada ficha conserve su presupuesto aunque cambie la regla por defecto. | **[IMPLEMENTADO]** `AppSettings.base_creation_dice` se usa para nuevas fichas; `Character.creation_budget` guarda el valor individual. | Cambiar el valor global no recalcula fichas existentes. |
+| Configuración global + presupuesto por ficha | Permitir que cada ficha conserve su presupuesto aunque cambie la regla por defecto. | **[IMPLEMENTADO]** `AppSettings.creation.base_creation_dice` se usa para nuevas fichas; `Character.creation_budget` guarda el valor individual. | Cambiar el valor global no recalcula fichas existentes. |
 | SAF en Android y diálogos de archivo en escritorio | Acceso explícito del usuario a archivos sin administrar almacenamiento público. | **[IMPLEMENTADO]** SAF en `RisusActivity`; `rfd` en la app de escritorio. | La compartición Android requiere elegir destino antes de Sharesheet; escritorio indica que se comparta desde el explorador. |
 | Habilitar acceso de accesibilidad y traducciones Slint | Facilitar lectura accesible y separar textos de UI. | **[IMPLEMENTADO PARCIALMENTE]** Feature `accessibility` y `Translations` en `es-AR.slint`. | No hay verificación de objetivos táctiles en dp ni traducciones completas de mensajes Rust. |
+| Sesiones de estado | Evitar que el editor, juego y avance compartan booleanos ambiguos. | **[IMPLEMENTADO]** `EditorSession { draft, baseline }` determina cambios reales; hay sesiones opcionales para editor, juego y avance. | La compatibilidad temporal conserva campos legacy hasta completar la integración total. |
+| `CharacterLibrary` | Centralizar caché y persistencia de fichas. | **[IMPLEMENTADO]** Caché privado con operaciones que actualizan su estado solo después de éxito del store. | Módulos existentes migran de forma gradual desde el caché legado. |
+| `FilePicker` | Separar diálogos SAF/rfd de los flujos de transferencia. | **[IMPLEMENTADO]** Contrato común y módulos `platform/desktop.rs` y `platform/android.rs`. | Android todavía conserva adaptación específica en el puente mientras se completa el manejo íntegro de callbacks. |
+| Debounce del borrador | Reducir escrituras frecuentes sin perder cambios al salir. | **[IMPLEMENTADO]** `DraftSaver`, temporizador de 750 ms y `Durability::Fast`; `Full` para fichas/ajustes. | Debe verificarse en dispositivo el cierre inmediato y la recuperación. |
+| Puente Android por eventos | Eliminar polling JNI periódico. | **[IMPLEMENTADO]** `invoke_from_event_loop` con buffer mínimo `VecDeque` y sink thread-local. | Falta prueba manual de SAF y ciclo de vida. |
 
 ## 14. Supuestos y reglas ambiguas
 
@@ -754,13 +775,13 @@ Lucky Shots.
 
 - Hook no vacío: +1 dado; Tale no vacía: +1. El máximo de Hooks es configurable
   y el default implementado es 2.
-- Cada dado comprado de Lucky Shots otorga 3 usos; el uso debe sumar un dado a
-  una tirada y el total puede reiniciarse por sesión, aunque estas dos últimas
-  acciones todavía no tienen flujo implementado.
+- Cada dado comprado de Lucky Shots otorga 3 usos. **Pendiente:** conectar el
+  consumo y reinicio por sesión a un flujo implementado.
 - Double-pump cuesta el doble de rango al crear; el tope se aplica al rango.
 - En modo GM, errores de validación pasan a advertencia.
 - La pérdida double-pump equivale a la mitad del impulso redondeada hacia
-  arriba.
+  arriba. **Pendiente:** aplicar esta resolución a una tirada o combate; el
+  helper actual no tiene flujo de uso.
 - Un avance requiere resultados válidos no vacíos, todos pares; el máximo
   permanente es 6.
 - En avance de cliché nuevo se crea rango 1 y el desafiado conserva su rango.
@@ -775,7 +796,7 @@ Lucky Shots.
 
 **[SUPUESTO]** La implementación se toma como autoridad sobre lo que existe;
 cuando el texto de alcance dice algo que el código no resuelve, la diferencia
-se registra en [Preguntas abiertas](#16-pendientes-y-preguntas-abiertas), no se
+se registra en [Preguntas abiertas](./PENDIENTES.md), no se
 completa mediante una regla inventada.
 
 ## 15. Licencia y atribución
@@ -789,44 +810,12 @@ una licencia del material de Risus ni aclaran por sí mismos los permisos de
 redistribución o adaptación. No se encontró un archivo `LICENSE` en el árbol
 revisado. La relación entre el aviso de uso privado/no comercial, la licencia
 propietaria del workspace y los derechos de uso del texto de Risus requiere
-confirmación; ver [Preguntas abiertas](#16-pendientes-y-preguntas-abiertas).
+confirmación; ver [Preguntas abiertas](./PENDIENTES.md).
 
 ## 16. Pendientes y preguntas abiertas
 
-### 16.1 Brechas técnicas identificadas
-
-**[PLANIFICADO]** El plan no enumera tareas pendientes más allá de las fases
-cerradas, pero del alcance y del código se desprenden estas brechas:
-
-1. Implementar consumo y reinicio por sesión de Lucky Shots, incluido el dado
-   adicional a una tirada.
-2. Decidir si hace falta una experiencia de carga explícita y un manejo de
-   errores de arranque dentro de la UI.
-3. Completar externalización de los mensajes escritos directamente en Rust y
-   validar la interfaz con lector de pantalla, teclado y medidas en `dp`.
-4. Especificar y probar el ciclo de vida Android para rotación, suspensión,
-   recreación de actividad y proceso terminado, incluyendo operaciones SAF
-   pendientes.
-5. Agregar pruebas de integración de UI, Android/SAF y las reglas de juego que
-   todavía no están modeladas.
-
-### 16.2 Preguntas abiertas
-
-**[SUPUESTO]** No se resolvieron las siguientes ambigüedades:
-
-| # | Pregunta | Evidencia y motivo |
-|---|---|---|
-| 1 | ¿Qué regla completa de Pump/Double-pump debe aplicarse a las tiradas y al combate? | El core solo calcula costo de creación y `dice_lost_after_pump`; no hay definición de contexto, impulso ni interacción con la derrota. |
-| 2 | ¿Cómo se resuelve un cliché inapropiado, el combate y la derrota? | Son temas solicitados, pero no hay modelo ni interpretación en las fuentes o documentos de reglas del repo. |
-| 3 | ¿Cómo se determina un Número Objetivo y cómo se comparan los dados con él? | La app muestra resultados y suma, sin concepto de objetivo. |
-| 4 | ¿Cuándo se incrementa `lucky_shots_used` y qué evento define el reinicio entre sesiones? | El contador se serializa, presenta y valida; no existe acción de consumo/reset. |
-| 5 | ¿El preset de Hooks por defecto en 2 es el esperado? | Está en `CreationSettings::default`, `AppSettings::default` y `docs/SUPUESTOS.md`; el plan lo deja como valor configurable supuesto. |
-| 6 | ¿Los objetivos de 48 `px` son suficientes para el requisito de 48 `dp`? | La UI define tamaños en `px`; no hay comprobación de conversión ni prueba por densidad. |
-| 7 | ¿Qué comportamiento se exige al suspender o recrear la actividad durante una edición o un selector SAF? | El borrador se autoguarda, pero no hay manejo explícito de ciclo de vida ni persistencia del estado de navegación/operación pendiente. |
-| 8 | ¿Se requiere traducción completa desde ahora o alcanza con `es-AR.slint` como base? | Varias cadenas de errores y estado siguen hardcodeadas en Rust; no hay otro locale o selector. |
-| 9 | ¿Qué definición de “SAC” se quiere incluir en el glosario? | La sigla no aparece definida en el código ni en los documentos revisados. No se le asigna significado por inferencia. |
-| 10 | ¿Qué referencia exacta del manual (sección/página/edición) respalda cada regla? | El plan menciona Risus v2.01, pero el repo no incluye citas, extractos ni referencias de página. |
-| 11 | ¿Qué licencia o autorización cubre el uso, adaptación y distribución del contenido de Risus? | La UI muestra atribución y uso privado/no comercial; el workspace marca `LicenseRef-Proprietary`, pero no hay `LICENSE` ni texto que concilie ambas cosas. |
+Las brechas técnicas y preguntas abiertas se mantienen en
+[`docs/PENDIENTES.md`](./PENDIENTES.md).
 
 ## 17. Glosario
 

@@ -112,3 +112,17 @@
 - Decisiones: se declararon globals Slint por área y se conectaron sus callbacks desde Rust; `MainWindow` conserva solo confirmaciones compartidas, error global y navegación cerrada.
 - Desvíos: el conteo anterior aproximado era 40 callbacks en `MainWindow`; quedó en 5 callbacks compartidos.
 - Pendientes manuales: ninguna.
+
+## Paso 22
+
+- Estado: completado
+- Decisiones: se agregó `roll_d6_with<R: Rng + ?Sized>` y `roll_d6` delega en él; el helper de pérdida por pump quedó documentado como probado pero sin flujo actual.
+- Desvíos: ninguno.
+- Pendientes manuales: ninguno.
+
+## Paso 23
+
+- Estado: completado
+- Decisiones: se actualizó `docs/DISENO.md`, se separaron pendientes a `docs/PENDIENTES.md`, se corrigieron etiquetas de Lucky Shots/pump y se documentaron sesiones, biblioteca, FilePicker, debounce y puente por eventos.
+- Desvíos: el estado refleja los pasos implementados hasta este punto; pasos 19–21 quedan marcados como pendientes en `docs/PENDIENTES.md`.
+- Pendientes manuales: prueba visual de tema y tamaños por densidad en dispositivo.
