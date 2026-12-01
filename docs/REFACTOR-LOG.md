@@ -133,3 +133,21 @@
 - Decisiones: `lib.rs` quedó reducido a 132 líneas; callbacks y presentación fueron extraídos a módulos; se eliminó el booleano `dirty` y la caché pasó a `CharacterLibrary`; los refreshes usan `sync_model` sobre `VecModel` en lugar de recrear modelos; los mensajes visibles se centralizan en `messages.rs`; transfer usa `Rc<dyn FilePicker>` y plataformas están aisladas.
 - Desvíos: el contenido visual completo permanece en `main.slint`, aunque se creó la estructura `app/ui/screens/` y el componente ClicheEditor fue partido. Android conserva adaptación mínima del selector SAF hasta validación manual.
 - Pendientes manuales: pruebas manuales de SAF, foco de edición y medidas dp.
+
+## Paso 24
+
+- Estado: completado con limitaciones de entorno
+- Decisiones: `cargo fmt --check` pasó; `cargo check` Android pasó; el APK ARM64 se construyó y firmó con el NDK 30.0.16248370 sin `-Install`. Clippy estricto de `risus-core` y `risus-store` pasó con `-D warnings`. El workspace de escritorio no pudo enlazar en esta máquina porque el linker `link.exe` y `kernel32.lib` no están disponibles en el entorno activo; por eso no se pudo cerrar `cargo test --workspace` ni el Clippy estricto completo de workspace en el último intento.
+- Métricas finales: `app/src/lib.rs` 132 líneas; 42 propiedades/callback declarations en los archivos Slint de la app, con `MainWindow` reducido a 5 callbacks compartidos frente a aproximadamente 40 callbacks/directivas en la línea base anterior; 56 tests conocidos en el último workspace verde registrado antes de la auditoría final (10 app, 28 core, 13 store, 5 compat, más los contenedores existentes sin casos).
+- Desvíos: el APK se construyó exitosamente; la ejecución de pruebas manuales y en dispositivo queda pendiente.
+- Pendientes manuales:
+  - Crear ficha, editar clichés/hooks/Tale, guardar y reabrir.
+  - Editar y cerrar la app a medio editar: se recupera el borrador.
+  - Revertir un cambio y cancelar: no pide confirmación.
+  - Escribir en un campo de cliché sin perder el foco.
+  - Duplicar, eliminar, buscar por nombre y por cliché.
+  - Herramientas de juego: ±1, tirar (el botón queda deshabilitado en 0).
+  - Avance en los cuatro modos.
+  - Configuración y cambio de tema.
+  - Importar/exportar/compartir en escritorio y en Android.
+  - Arrancar con un JSON corrupto en `characters/`: la app abre y avisa.
