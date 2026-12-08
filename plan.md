@@ -1,7 +1,6 @@
 # Rol y objetivo
 
 Actuá como desarrollador senior de Rust. Vamos a construir "Risus Companion": una app móvil, orientada principalmente a **Android**, para **crear, ver, modificar y eliminar fichas de personaje** del juego de rol **Risus: The Anything RPG** (v2.01, S. John Ross). Toda la app debe estar escrita en Rust. La interfaz va en español rioplatense, con textos externalizados para poder traducir después.
-
 Antes de escribir código, confirmá las versiones actuales de Slint, del NDK/SDK de Android y de las herramientas de build (cargo-apk, xbuild o cargo-ndk), consultando la documentación oficial de Slint para Android. No inventes APIs. Si algo no está claro, preguntame. Mostrame un plan breve y esperá mi OK.
 
 # Stack
