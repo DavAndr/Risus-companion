@@ -1,0 +1,12 @@
+{
+  "id": "00000000-0000-0000-0000-000000000004",
+  "schema_version": 2,
+  "name": "Borrador",
+  "creation_budget": 10,
+  "cliches": [],
+  "hooks": [],
+  "tale": null,
+  "lucky_shots_dice": 0,
+  "lucky_shots_used": 0,
+  "advancement_history": []
+}

@@ -1,8 +1,6 @@
 # Risus Companion
 
-Aplicación móvil para crear y consultar fichas de personajes de Risus: The
-Anything RPG. La interfaz comienza en español rioplatense y se ejecuta en
-escritorio y Android.
+Aplicación móvil para crear y consultar fichas de personajes de Risus: The Anything RPG. Se ejecuta en escritorio y Android.
 
 ## Requisitos
 
@@ -11,19 +9,16 @@ escritorio y Android.
 - `minSdk` 24 (Android 7.0); el APK apunta a Android 17 (`targetSdk` 37) y
   debería ser instalable en Android 7.0 y versiones posteriores.
 
-Instalá el empaquetador Android y agregá el target ARM64:
+Instalá el empaquetador Android y agregá los targets ARM64 y x86_64 (este último sirve para emuladores x86_64):
 
 ```powershell
 cargo install cargo-apk --version 0.10.0
-rustup target add aarch64-linux-android
+rustup target add aarch64-linux-android x86_64-linux-android
 ```
 
-Configurá `ANDROID_HOME` para que apunte al SDK, `ANDROID_NDK_ROOT` a la versión
-instalada del NDK y `JAVA_HOME` a un JDK. Instalá Android SDK Platform 37 y
-Android NDK (Side by side) desde Android Studio > SDK Manager.
+Configurá `ANDROID_HOME` para que apunte al SDK, `ANDROID_NDK_ROOT` a la versión instalada del NDK y `JAVA_HOME` a un JDK. Instalá Android SDK Platform 37 y Android NDK (Side by side) desde Android Studio > SDK Manager.
 
-Si Android Studio instala la plataforma como `android-37.0`, `cargo-apk 0.10.0`
-no reconoce ese nombre. En PowerShell, creá un alias una sola vez:
+Si Android Studio instala la plataforma como `android-37.0`, `cargo-apk 0.10.0` no reconoce ese nombre. En PowerShell, creá un alias una sola vez:
 
 ```powershell
 $platforms = Join-Path $env:ANDROID_HOME "platforms"
@@ -42,31 +37,57 @@ cargo run -p risus-companion-app
 
 ## Compilar e instalar en Android
 
-Con un dispositivo conectado y la depuración USB autorizada, compilá, instalá
-y ejecutá la aplicación con `cargo-apk`:
+La app usa una actividad Java pequeña para recibir los resultados del selector SAF y abrir Android Sharesheet; el dominio y la interfaz siguen en Rust y Slint. El script compila esa actividad, la integra al APK y vuelve a firmarlo.
+Con `ANDROID_HOME`, `ANDROID_NDK_ROOT` y `JAVA_HOME` configurados, ejecutá:
 
 ```powershell
 $env:ANDROID_NDK_ROOT = Get-ChildItem "$env:ANDROID_HOME\ndk" -Directory |
     Sort-Object { [version]$_.Name } -Descending |
     Select-Object -First 1 -ExpandProperty FullName
-cargo apk run --target aarch64-linux-android --lib -p risus-companion-app
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Android.ps1
 ```
 
-Para generar el APK sin instalarlo:
+El APK firmado queda en `target\android\risus-companion.apk`. Para instalarlo en un dispositivo conectado con depuración USB autorizada, usá:
 
 ```powershell
-$env:ANDROID_NDK_ROOT = Get-ChildItem "$env:ANDROID_HOME\ndk" -Directory |
-    Sort-Object { [version]$_.Name } -Descending |
-    Select-Object -First 1 -ExpandProperty FullName
-cargo apk build --target aarch64-linux-android --lib -p risus-companion-app
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Android.ps1 -Install
 ```
 
-Instalá el APK generado manualmente en un dispositivo conectado:
+El comando anterior genera la variante ARM64 para teléfonos y tablets ARM64. Para un emulador cuya ABI sea `x86_64`, generá e instalá la variante nativa:
 
 ```powershell
-adb install -r "<ruta al APK generado por cargo-apk>"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Android.ps1 -Target x86_64-linux-android -Install
 ```
 
-El backend Android de Slint usa `android-activity`; la entrada nativa es
-`android_main`. Para el detalle del backend y las variables de entorno, consultá
-la [documentación de Slint para Android](https://docs.slint.dev/latest/docs/rust/slint/android/).
+Ese APK queda en `target\android\risus-companion-x86_64.apk`. No uses el APK ARM64 en un emulador x86_64: dependería de la capa de traducción ARM del emulador.
+
+El backend Android de Slint usa `android-activity`; la entrada nativa es `android_main`. Para el detalle del backend y las variables de entorno, consultá la [documentación de Slint para Android](https://docs.slint.dev/latest/docs/rust/slint/android/).
+
+### Diagnóstico de problemas al iniciar en Android
+
+El APK incluye código Java para su actividad; el manifiesto debe declarar `hasCode=true`. Si la aplicación todavía no abre, conectá el dispositivo con depuración USB autorizada y, desde PowerShell, ejecutá:
+
+```powershell
+adb logcat -c
+adb shell monkey -p com.davandr.risuscompanion 1
+Start-Sleep -Seconds 5
+adb logcat -d -v threadtime |
+    Select-String -Pattern "risuscompanion|AndroidRuntime|FATAL EXCEPTION|ActivityTaskManager|NativeActivity|libc|DEBUG" |
+    Set-Content .\android-startup.log
+adb shell getprop ro.build.version.release
+adb shell getprop ro.build.version.sdk
+```
+
+Compartí `android-startup.log` y la versión de Android junto con el modelo del dispositivo. Revisá el archivo antes de enviarlo y quitá cualquier dato personal que no quieras compartir.
+
+Si el registro indica `ABI: 'x86_64'`, usá la variante x86_64 de los pasos anteriores; el APK ARM64 está destinado a dispositivos ARM64.
+
+## Avances y archivos JSON
+
+Desde la ficha se puede registrar un avance de fin de aventura, un salto a mitad de partida, la variante long-haul (un solo cliché) o asignar el dado ganado a un cliché nuevo. Se tira un d6 por cada dado permanente del cliché desafiado; el avance se aplica solo si todos los resultados son pares. El historial exitoso se guarda en la ficha.
+
+La lista permite importar JSON y la vista de ficha permite exportarlo o compartirlo. En Android se usa el selector nativo SAF; al compartir, primero se elige dónde guardar el JSON y luego se abre Android Sharesheet. En escritorio se usan diálogos nativos de archivos. Si el UUID importado ya existe, se genera uno nuevo para evitar reemplazar una ficha local. Los supuestos de reglas se documentan en [docs/SUPUESTOS.md](docs/SUPUESTOS.md).
+
+## Herramientas de juego
+
+Desde la ficha de un personaje se accede al tirador de dados, a los contadores temporales de combate y al uso de Lucky Shots. La configuración permite cambiar el presupuesto inicial de fichas nuevas, los topes de creación, el modo GM y el tema. Las interpretaciones adoptadas para estas reglas están en [docs/REGLAS-FASE2.md](docs/REGLAS-FASE2.md).

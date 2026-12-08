@@ -1,158 +1,17 @@
 import { Translations } from "../translations/es-AR.slint";
+import { Theme } from "theme.slint";
+import { ClicheItem, ClicheEditor } from "components/cliche_editor.slint";
 import { Button, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 
-export struct CharacterCard {
-    id: string,
-    name: string,
-    cliche-count: int,
-}
-
-export struct ClicheItem {
-    name: string,
-    dice: int,
-    double-pump: bool,
-    tools: string,
-}
-
-export struct HookItem {
-    value: string,
-}
-
-export struct ValidationItem {
-    code: string,
-    is-error: bool,
-}
-
-component ClicheEditor inherits Rectangle {
-    in property <ClicheItem> item;
-    in property <int> item-index;
-    callback cliche-name-changed(int, string);
-    callback cliche-tools-changed(int, string);
-    callback cliche-dice-changed(int, int);
-    callback cliche-double-pump-changed(int);
-    callback move-requested(int, int);
-    callback remove-requested(int);
-
-    height: 280px;
-    background: #252b35;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: #394657;
-
-    VerticalLayout {
-        padding: 8px;
-        spacing: 4px;
-
-        Text { text: Translations.cliche-name; }
-        LineEdit {
-            text: root.item.name;
-            height: 48px;
-            edited => root.cliche-name-changed(root.item-index, self.text);
-        }
-
-        HorizontalLayout {
-            spacing: 8px;
-
-            Text {
-                text: Translations.dice-label + ": " + root.item.dice;
-                vertical-alignment: center;
-            }
-
-            Button {
-                text: "-";
-                width: 48px;
-                height: 48px;
-                clicked => root.cliche-dice-changed(root.item-index, max(0, root.item.dice - 1));
-            }
-
-            Button {
-                text: "+";
-                width: 48px;
-                height: 48px;
-                clicked => root.cliche-dice-changed(root.item-index, min(6, root.item.dice + 1));
-            }
-
-            Button {
-                text: root.item.double-pump ? Translations.double-pump-enabled : Translations.double-pump-disabled;
-                height: 48px;
-                clicked => root.cliche-double-pump-changed(root.item-index);
-            }
-        }
-
-        Text { text: Translations.tools-label; }
-        TextEdit {
-            text: root.item.tools;
-            height: 56px;
-            edited => root.cliche-tools-changed(root.item-index, self.text);
-        }
-
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            Button {
-                text: Translations.move-up;
-                height: 48px;
-                clicked => root.move-requested(root.item-index, -1);
-            }
-            Button {
-                text: Translations.move-down;
-                height: 48px;
-                clicked => root.move-requested(root.item-index, 1);
-            }
-            Button {
-                text: Translations.remove;
-                height: 48px;
-                clicked => root.remove-requested(root.item-index);
-            }
-        }
-    }
-}
-
-export component MainWindow inherits Window {
-    title: Translations.app-title;
-    preferred-width: 360px;
-    preferred-height: 720px;
-    background: #1b1f26;
-    init => { Palette.color-scheme = ColorScheme.dark; }
-
-    in-out property <int> screen: 0;
-    in-out property <[CharacterCard]> characters: [];
-    in-out property <[ClicheItem]> cliches: [];
-    in-out property <[HookItem]> hooks: [];
-    in-out property <[ValidationItem]> validation-issues: [];
-    in-out property <string> character-name: "";
-    in-out property <string> character-budget: "";
-    in-out property <string> character-tale: "";
-    in-out property <string> search-query: "";
-    in-out property <string> view-name: "";
-    in-out property <string> view-tale: "";
-    in-out property <string> view-lucky-shots: "";
-    in-out property <int> view-lucky-shots-dice: 0;
-    in-out property <int> view-lucky-shots-used: 0;
-    in-out property <int> view-lucky-shots-total: 0;
-    in-out property <string> error-message: "";
-    in-out property <bool> recovered-draft: false;
-    in-out property <int> lucky-shots-dice: 0;
-    in-out property <int> budget-spent: 0;
-    in-out property <int> budget-total: 10;
-    in-out property <bool> budget-exceeded: false;
-    in-out property <bool> show-delete-confirmation: false;
-    in-out property <bool> show-unsaved-confirmation: false;
-    in-out property <string> pending-delete-id: "";
-    in-out property <string> selected-character-id: "";
-
+export global ListLogic {
+    callback search-changed(string);
     callback create-character();
     callback open-character(string);
-    callback edit-character();
     callback duplicate-character(string);
     callback request-delete(string);
-    callback confirm-delete();
-    callback cancel-delete();
-    callback save-character();
-    callback cancel-editing();
-    callback discard-changes();
-    callback keep-editing();
-    callback search-changed(string);
+}
+
+export global EditorLogic {
     callback draft-changed();
     callback creation-budget-changed(string);
     callback cliche-name-changed(int, string);
@@ -167,6 +26,147 @@ export component MainWindow inherits Window {
     callback add-hook();
     callback add-lucky-shot-die();
     callback remove-lucky-shot-die();
+    callback save-character();
+    callback cancel-editing();
+}
+
+export global SheetLogic {
+    callback edit-character();
+    callback open-advancement();
+    callback open-game-tools();
+    callback export-character(bool);
+    callback back-to-main();
+}
+
+export global GameLogic {
+    callback select-game-cliche(int);
+    callback adjust-game-cliche(int, bool);
+    callback roll-selected-cliche();
+}
+
+export global AdvancementLogic {
+    callback set-advancement-mode(int);
+    callback toggle-advancement-challenge(int);
+    callback roll-advancement(int);
+}
+
+export global SettingsLogic {
+    callback open-settings();
+    callback save-settings();
+}
+
+export global TransferLogic {
+    callback import-character();
+    callback export-character(bool);
+}
+
+export enum Screen {
+    list,
+    editor,
+    sheet,
+    about,
+    settings,
+    tools,
+    advancement,
+}
+
+export struct CharacterCard {
+    id: string,
+    name: string,
+    cliche-count: int,
+}
+
+export struct HookItem {
+    value: string,
+}
+
+export struct ValidationItem {
+    code: string,
+    is-error: bool,
+}
+
+export struct GameClicheItem {
+    name: string,
+    current-dice: int,
+}
+
+export struct AdvancementClicheItem {
+    name: string,
+    dice: int,
+    challenged: bool,
+    result: string,
+}
+
+export struct AdvancementHistoryItem {
+    adventure: string,
+    cliche-name: string,
+    previous-dice: int,
+    new-dice: int,
+    results: string,
+    mode: int,
+}
+
+export component MainWindow inherits Window {
+    title: Translations.app-title;
+    preferred-width: 360px;
+    preferred-height: 720px;
+    background: Theme.page-background;
+    init => {
+        Theme.dark = root.dark-theme;
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
+    changed dark-theme => {
+        Theme.dark = root.dark-theme;
+        Palette.color-scheme = root.dark-theme ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    in-out property <Screen> screen: Screen.list;
+    in-out property <[CharacterCard]> characters: [];
+    in-out property <[ClicheItem]> cliches: [];
+    in-out property <[HookItem]> hooks: [];
+    in-out property <[ValidationItem]> validation-issues: [];
+    in-out property <[GameClicheItem]> game-cliches: [];
+    in-out property <[AdvancementClicheItem]> advancement-cliches: [];
+    in-out property <[AdvancementHistoryItem]> advancement-history: [];
+    in-out property <string> character-name: "";
+    in-out property <string> character-budget: "";
+    in-out property <string> settings-base-dice: "10";
+    in-out property <string> settings-max-cliche-dice: "4";
+    in-out property <string> settings-max-hooks: "2";
+    in-out property <string> game-result-dice: "";
+    in-out property <int> game-result-sum: 0;
+    in-out property <string> character-tale: "";
+    in-out property <string> search-query: "";
+    in-out property <string> view-name: "";
+    in-out property <string> view-tale: "";
+    in-out property <string> view-lucky-shots: "";
+    in-out property <int> view-lucky-shots-dice: 0;
+    in-out property <int> view-lucky-shots-used: 0;
+    in-out property <int> view-lucky-shots-total: 0;
+    in-out property <string> error-message: "";
+    in-out property <string> status-message: "";
+    in-out property <string> advancement-name: "";
+    in-out property <string> new-cliche-name: "";
+    in-out property <int> advancement-mode: 0;
+    in-out property <bool> recovered-draft: false;
+    in-out property <bool> dark-theme: true;
+    in-out property <bool> settings-gm-mode: false;
+    in-out property <bool> settings-dark-theme: true;
+    in-out property <bool> game-has-result: false;
+    in-out property <int> lucky-shots-dice: 0;
+    in-out property <int> selected-game-cliche: -1;
+    in-out property <int> budget-spent: 0;
+    in-out property <int> budget-total: 10;
+    in-out property <bool> budget-exceeded: false;
+    in-out property <bool> show-delete-confirmation: false;
+    in-out property <bool> show-unsaved-confirmation: false;
+    in-out property <string> pending-delete-id: "";
+    in-out property <string> selected-character-id: "";
+
+    callback discard-changes();
+    callback keep-editing();
+    callback confirm-delete();
+    callback cancel-delete();
     callback dismiss-error();
 
     if root.error-message != "" : Rectangle {
@@ -174,20 +174,20 @@ export component MainWindow inherits Window {
         y: 8px;
         width: parent.width - 16px;
         height: 64px;
-        background: #48282b;
+        background: Theme.error-background;
         border-radius: 8px;
 
         HorizontalLayout {
             padding: 8px;
             Text {
                 text: Translations.error-title + ": " + root.error-message;
-                color: #ffb4ab;
+                color: Theme.error-text;
                 vertical-alignment: center;
             }
             Button {
                 text: Translations.dismiss-error;
                 width: 52px;
-                height: 48px;
+                height: Theme.touch-target;
                 clicked => root.dismiss-error();
             }
         }
@@ -198,7 +198,7 @@ export component MainWindow inherits Window {
         y: 8px;
         width: parent.width - 16px;
         height: 56px;
-        background: #243a32;
+        background: Theme.success-background;
         border-radius: 8px;
         Text {
             x: 12px;
@@ -206,55 +206,70 @@ export component MainWindow inherits Window {
             width: parent.width - 24px;
             height: 40px;
             text: Translations.draft-recovered;
-            color: #a6ddb5;
+            color: Theme.success-text;
             vertical-alignment: center;
         }
     }
 
-    if root.screen == 0 : VerticalLayout {
+    if root.screen == Screen.list : VerticalLayout {
         x: 16px;
         y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
         Text {
             text: Translations.character-list-title;
             font-size: 24px;
-            color: #f4f7fb;
+            color: Theme.text;
         }
         Text { text: Translations.search-label; }
         LineEdit {
             text <=> root.search-query;
-            height: 48px;
-            edited => root.search-changed(self.text);
+            height: Theme.touch-target;
+            edited => ListLogic.search-changed(self.text);
         }
         Button {
             text: Translations.new-character;
             height: 52px;
             primary: true;
-            clicked => root.create-character();
+            clicked => ListLogic.create-character();
+        }
+        Button {
+            text: Translations.import-character;
+            height: 52px;
+            clicked => TransferLogic.import-character();
+        }
+        if root.status-message != "" : Text {
+            text: root.status-message;
+            color: Theme.success-text;
+            wrap: word-wrap;
         }
         Button {
             text: Translations.about;
-            height: 48px;
-            clicked => { root.screen = 3; }
+            height: Theme.touch-target;
+            clicked => { root.screen = Screen.about; }
+        }
+        Button {
+            text: Translations.settings-title;
+            height: Theme.touch-target;
+            clicked => SettingsLogic.open-settings();
         }
 
         if root.characters.length == 0 : Text {
             text: Translations.empty-list;
-            color: #aeb9c7;
+            color: Theme.muted-text;
             horizontal-alignment: center;
         }
 
         ListView {
-            height: parent.height - 180px;
+            height: parent.height - 240px;
             for character in root.characters : Rectangle {
                 height: 132px;
-                background: #252b35;
+                background: Theme.surface;
                 border-radius: 8px;
                 border-width: 1px;
-                border-color: #394657;
+                border-color: Theme.surface-border;
 
                 VerticalLayout {
                     padding: 8px;
@@ -263,29 +278,29 @@ export component MainWindow inherits Window {
                         Text {
                             text: character.name;
                             font-size: 18px;
-                            color: #f4f7fb;
+                            color: Theme.text;
                         }
                         Text {
                             text: character.cliche-count + " " + Translations.cliche-count-label;
-                            color: #aeb9c7;
+                            color: Theme.muted-text;
                         }
                     }
                     HorizontalLayout {
                         spacing: 4px;
                         Button {
                             text: Translations.open-character;
-                            height: 48px;
-                            clicked => root.open-character(character.id);
+                            height: Theme.touch-target;
+                            clicked => ListLogic.open-character(character.id);
                         }
                         Button {
                             text: Translations.duplicate-character;
-                            height: 48px;
-                            clicked => root.duplicate-character(character.id);
+                            height: Theme.touch-target;
+                            clicked => ListLogic.duplicate-character(character.id);
                         }
                         Button {
                             text: Translations.delete-character;
-                            height: 48px;
-                            clicked => root.request-delete(character.id);
+                            height: Theme.touch-target;
+                            clicked => ListLogic.request-delete(character.id);
                         }
                     }
                 }
@@ -293,91 +308,91 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.screen == 1 : VerticalLayout {
+    if root.screen == Screen.editor : VerticalLayout {
         x: 16px;
         y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
         Text { text: Translations.edit-character; font-size: 24px; }
 
         ScrollView {
             height: parent.height - 128px;
             VerticalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
 
                 Text { text: Translations.name-label; }
                 LineEdit {
                     text <=> root.character-name;
-                    height: 48px;
-                    edited => root.draft-changed();
+                    height: Theme.touch-target;
+                    edited => EditorLogic.draft-changed();
                 }
                 Text { text: Translations.tale-label; font-size: 20px; }
                 TextEdit {
                     text <=> root.character-tale;
                     height: 100px;
-                    edited => root.draft-changed();
+                    edited => EditorLogic.draft-changed();
                 }
 
-                Text { text: Translations.hooks-title; font-size: 20px; color: #83b9ff; }
+                Text { text: Translations.hooks-title; font-size: 20px; color: Theme.accent; }
                 for hook[index] in root.hooks : HorizontalLayout {
-                    height: 48px;
+                    height: Theme.touch-target;
                     LineEdit {
                         text: hook.value;
-                        height: 48px;
-                        edited => root.hook-changed(index, self.text);
+                        height: Theme.touch-target;
+                        edited => EditorLogic.hook-changed(index, self.text);
                     }
                     Button {
                         text: Translations.remove;
                         width: 80px;
-                        height: 48px;
-                        clicked => root.remove-hook(index);
+                        height: Theme.touch-target;
+                        clicked => EditorLogic.remove-hook(index);
                     }
                 }
                 Button {
                     text: Translations.add-hook;
                     height: 52px;
                     primary: true;
-                    clicked => root.add-hook();
+                    clicked => EditorLogic.add-hook();
                 }
 
-                Text { text: Translations.cliches-title; font-size: 20px; color: #83b9ff; }
+                Text { text: Translations.cliches-title; font-size: 20px; color: Theme.accent; }
                 for cliche[index] in root.cliches : ClicheEditor {
                     item: cliche;
                     item-index: index;
-                    cliche-name-changed(index, value) => root.cliche-name-changed(index, value);
-                    cliche-tools-changed(index, value) => root.cliche-tools-changed(index, value);
-                    cliche-dice-changed(index, value) => root.cliche-dice-changed(index, value);
-                    cliche-double-pump-changed(index) => root.cliche-double-pump-changed(index);
-                    move-requested(index, offset) => root.move-cliche(index, offset);
-                    remove-requested(index) => root.remove-cliche(index);
+                    cliche-name-changed(index, value) => EditorLogic.cliche-name-changed(index, value);
+                    cliche-tools-changed(index, value) => EditorLogic.cliche-tools-changed(index, value);
+                    cliche-dice-changed(index, value) => EditorLogic.cliche-dice-changed(index, value);
+                    cliche-double-pump-changed(index) => EditorLogic.cliche-double-pump-changed(index);
+                    move-requested(index, offset) => EditorLogic.move-cliche(index, offset);
+                    remove-requested(index) => EditorLogic.remove-cliche(index);
                 }
                 Button {
                     text: Translations.add-cliche;
                     height: 52px;
                     primary: true;
-                    clicked => root.add-cliche();
+                    clicked => EditorLogic.add-cliche();
                 }
 
-                Text { text: Translations.lucky-shots-label; font-size: 20px; color: #83b9ff; }
+                Text { text: Translations.lucky-shots-label; font-size: 20px; color: Theme.accent; }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Theme.spacing-small;
                     Text {
                         text: root.lucky-shots-dice + " " + Translations.dice-unit + " / " + (root.lucky-shots-dice * 3) + " " + Translations.uses-unit;
                         vertical-alignment: center;
                     }
                     Button {
                         text: "-";
-                        width: 48px;
-                        height: 48px;
-                        clicked => root.remove-lucky-shot-die();
+                        width: Theme.touch-target;
+                        height: Theme.touch-target;
+                        clicked => EditorLogic.remove-lucky-shot-die();
                     }
                     Button {
                         text: "+";
-                        width: 48px;
-                        height: 48px;
-                        clicked => root.add-lucky-shot-die();
+                        width: Theme.touch-target;
+                        height: Theme.touch-target;
+                        clicked => EditorLogic.add-lucky-shot-die();
                     }
                 }
 
@@ -385,67 +400,72 @@ export component MainWindow inherits Window {
                 LineEdit {
                     text <=> root.character-budget;
                     input-type: InputType.number;
-                    height: 48px;
-                    edited => root.creation-budget-changed(self.text);
+                    height: Theme.touch-target;
+                    edited => EditorLogic.creation-budget-changed(self.text);
                 }
                 Text {
                     text: Translations.budget-label + ": " + root.budget-spent + " / " + root.budget-total;
-                    color: root.budget-exceeded ? #ff8a80 : #83b9ff;
+                    color: root.budget-exceeded ? Theme.budget-error-text : (Theme.accent);
                     font-size: 18px;
                 }
                 Rectangle {
                     width: root.width - 32px;
                     height: 12px;
-                    background: #39424f;
-                    border-radius: 6px;
+                    background: Theme.progress-track;
+                    border-radius: Theme.radius-small;
                     Rectangle {
                         height: parent.height;
                         width: root.budget-total > 0
                             ? parent.width * min(root.budget-spent, root.budget-total) / root.budget-total
                             : 0px;
-                        background: root.budget-exceeded ? #ef5350 : #4c9aff;
-                        border-radius: 6px;
+                        background: root.budget-exceeded ? Theme.progress-fill-error : (Theme.progress-fill);
+                        border-radius: Theme.radius-small;
                     }
                 }
 
-                Text { text: Translations.validation-title; font-size: 20px; color: #83b9ff; }
+                Text { text: Translations.validation-title; font-size: 20px; color: Theme.accent; }
                 for issue in root.validation-issues : Text {
                     text: Translations.validation-message(issue.code);
-                    color: issue.is-error ? #ff8a80 : #ffd166;
+                    color: issue.is-error ? Theme.validation-error-text : Theme.warning-text-dark;
                     wrap: word-wrap;
                 }
             }
         }
 
         HorizontalLayout {
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Button {
                 text: Translations.cancel-editing;
                 height: 52px;
-                clicked => root.cancel-editing();
+                clicked => EditorLogic.cancel-editing();
             }
             Button {
                 text: Translations.save-character;
                 height: 52px;
                 primary: true;
-                clicked => root.save-character();
+                clicked => EditorLogic.save-character();
             }
         }
     }
 
-    if root.screen == 2 : VerticalLayout {
+    if root.screen == Screen.sheet : VerticalLayout {
         x: 16px;
         y: root.error-message == "" && !root.recovered-draft ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - (root.error-message == "" && !root.recovered-draft ? 32px : 88px);
-        spacing: 8px;
+        spacing: Theme.spacing-small;
 
-        Text { text: root.view-name; font-size: 26px; color: #f4f7fb; }
+        Text { text: root.view-name; font-size: 26px; color: Theme.text; }
+        if root.status-message != "" : Text {
+            text: root.status-message;
+            color: Theme.success-text;
+            wrap: word-wrap;
+        }
         ScrollView {
-            height: parent.height - 128px;
+            height: parent.height - 292px;
             VerticalLayout {
-                spacing: 8px;
-                Text { text: Translations.view-cliches-title; font-size: 20px; color: #83b9ff; }
+                spacing: Theme.spacing-small;
+                Text { text: Translations.view-cliches-title; font-size: 20px; color: Theme.accent; }
                 for cliche in root.cliches : VerticalLayout {
                     Text {
                         text: cliche.name + " " + (cliche.double-pump ? "[" + cliche.dice + "]" : "(" + cliche.dice + ")");
@@ -456,57 +476,345 @@ export component MainWindow inherits Window {
                 Text {
                     text: Translations.lucky-shots-label + ": " + root.view-lucky-shots-dice + " " + Translations.purchased-label + ", " + root.view-lucky-shots-used + " / " + root.view-lucky-shots-total + " " + Translations.uses-unit;
                 }
-                Text { text: Translations.view-hooks-title; font-size: 20px; color: #83b9ff; }
+                Text { text: Translations.view-hooks-title; font-size: 20px; color: Theme.accent; }
                 if root.hooks.length == 0 : Text { text: Translations.no-hooks; }
                 for hook in root.hooks : Text { text: hook.value; }
-                Text { text: Translations.view-tale-title; font-size: 20px; color: #83b9ff; }
+                Text { text: Translations.view-tale-title; font-size: 20px; color: Theme.accent; }
                 Text { text: root.view-tale == "" ? Translations.no-tale : root.view-tale; wrap: word-wrap; }
             }
         }
         VerticalLayout {
             spacing: 4px;
+            Button {
+                text: Translations.game-tools-title;
+                height: 52px;
+                primary: true;
+                clicked => SheetLogic.open-game-tools();
+            }
+            Button {
+                text: Translations.advancement-title;
+                height: 52px;
+                clicked => SheetLogic.open-advancement();
+            }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
+                Button {
+                    text: Translations.export-character;
+                    height: 52px;
+                    clicked => TransferLogic.export-character(false);
+                }
+                Button {
+                    text: Translations.share-character;
+                    height: 52px;
+                    clicked => TransferLogic.export-character(true);
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing-small;
                 Button {
                     text: Translations.back-to-list;
                     height: 52px;
-                    clicked => root.cancel-editing();
+                    clicked => EditorLogic.cancel-editing();
                 }
                 Button {
                     text: Translations.edit-character;
                     height: 52px;
-                    clicked => root.edit-character();
+                    clicked => SheetLogic.edit-character();
                 }
             }
             HorizontalLayout {
-                spacing: 8px;
+                spacing: Theme.spacing-small;
                 Button {
                     text: Translations.duplicate-character;
                     height: 52px;
-                    clicked => root.duplicate-character(root.selected-character-id);
+                    clicked => ListLogic.duplicate-character(root.selected-character-id);
                 }
                 Button {
                     text: Translations.delete-character;
                     height: 52px;
-                    clicked => root.request-delete(root.selected-character-id);
+                    clicked => ListLogic.request-delete(root.selected-character-id);
                 }
             }
         }
     }
 
-    if root.screen == 3 : VerticalLayout {
+    if root.screen == Screen.about : VerticalLayout {
         x: 16px;
         y: !root.recovered-draft && root.error-message == "" ? 16px : 72px;
         width: parent.width - 32px;
         height: parent.height - 32px;
-        spacing: 12px;
+        spacing: Theme.spacing-medium;
         Text { text: Translations.about; font-size: 24px; }
         Text { text: Translations.about-credit; font-size: 18px; }
         Text { text: Translations.private-use-notice; wrap: word-wrap; }
         Button {
             text: Translations.back-to-list;
             height: 52px;
-            clicked => { root.screen = 0; }
+            clicked => { root.screen = Screen.list; }
+        }
+    }
+
+    if root.screen == Screen.settings : VerticalLayout {
+        x: 16px;
+        y: root.error-message == "" ? 16px : 72px;
+        width: parent.width - 32px;
+        height: parent.height - (root.error-message == "" ? 32px : 88px);
+        spacing: Theme.spacing-small;
+
+        Text { text: Translations.settings-title; font-size: 24px; }
+        ScrollView {
+            height: parent.height - 132px;
+            VerticalLayout {
+                spacing: Theme.spacing-small;
+                Text { text: Translations.settings-base-dice; wrap: word-wrap; }
+                LineEdit {
+                    text <=> root.settings-base-dice;
+                    input-type: InputType.number;
+                    height: Theme.touch-target;
+                }
+                Text { text: Translations.settings-max-cliche; wrap: word-wrap; }
+                LineEdit {
+                    text <=> root.settings-max-cliche-dice;
+                    input-type: InputType.number;
+                    height: Theme.touch-target;
+                }
+                Text { text: Translations.settings-max-hooks; wrap: word-wrap; }
+                LineEdit {
+                    text <=> root.settings-max-hooks;
+                    input-type: InputType.number;
+                    height: Theme.touch-target;
+                }
+                Button {
+                    text: root.settings-gm-mode ? Translations.gm-mode-on : Translations.gm-mode-off;
+                    height: 52px;
+                    clicked => { root.settings-gm-mode = !root.settings-gm-mode; }
+                }
+                Button {
+                    text: root.settings-dark-theme ? Translations.theme-dark : Translations.theme-light;
+                    height: 52px;
+                    clicked => { root.settings-dark-theme = !root.settings-dark-theme; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing-small;
+            Button {
+                text: Translations.back-to-list;
+                height: 52px;
+                clicked => SheetLogic.back-to-main();
+            }
+            Button {
+                text: Translations.save-settings;
+                height: 52px;
+                primary: true;
+                clicked => SettingsLogic.save-settings();
+            }
+        }
+    }
+
+    if root.screen == Screen.tools : VerticalLayout {
+        x: 16px;
+        y: root.error-message == "" ? 12px : 72px;
+        width: parent.width - 32px;
+        height: parent.height - (root.error-message == "" ? 24px : 84px);
+        spacing: Theme.spacing-small;
+
+        Text { text: Translations.game-tools-title + " — " + root.view-name; font-size: 22px; }
+        ScrollView {
+            height: parent.height - 132px;
+            VerticalLayout {
+                spacing: Theme.spacing-small;
+                Text { text: Translations.game-cliches-title; font-size: 19px; }
+                if root.game-cliches.length == 0 : Text { text: Translations.no-cliches; }
+                for cliche[index] in root.game-cliches : Rectangle {
+                    width: root.width - 32px;
+                    height: 124px;
+                    background: Theme.surface;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: root.selected-game-cliche == index
+                        ? (Theme.accent)
+                        : (Theme.surface-border);
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: Theme.spacing-small;
+                            Text {
+                                text: cliche.name + " — " + Translations.current-dice + ": " + cliche.current-dice;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                            }
+                            Button {
+                                text: Translations.select-cliche;
+                                height: Theme.touch-target;
+                                clicked => GameLogic.select-game-cliche(index);
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.spacing-small;
+                            Button {
+                                text: "-1";
+                                width: 64px;
+                                height: Theme.touch-target;
+                                enabled: cliche.current-dice > 0;
+                                clicked => GameLogic.adjust-game-cliche(index, false);
+                            }
+                            Button {
+                                text: "+1";
+                                width: 64px;
+                                height: Theme.touch-target;
+                                enabled: cliche.current-dice < 255;
+                                clicked => GameLogic.adjust-game-cliche(index, true);
+                            }
+                            if root.selected-game-cliche == index : Button {
+                                text: Translations.roll-cliche;
+                                height: Theme.touch-target;
+                                primary: true;
+                                enabled: cliche.current-dice > 0;
+                                clicked => GameLogic.roll-selected-cliche();
+                            }
+                        }
+                    }
+                }
+                if root.game-has-result : Rectangle {
+                    width: root.width - 32px;
+                    height: 84px;
+                    background: Theme.surface;
+                    border-radius: 8px;
+                    VerticalLayout {
+                        padding: 8px;
+                        Text { text: Translations.roll-dice + ": " + root.game-result-dice; wrap: word-wrap; }
+                        Text { text: Translations.roll-sum + ": " + root.game-result-sum; }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.screen == Screen.advancement : VerticalLayout {
+            x: 16px;
+            y: root.error-message == "" ? 12px : 72px;
+            width: parent.width - 32px;
+            height: parent.height - (root.error-message == "" ? 24px : 84px);
+            spacing: Theme.spacing-small;
+
+            Text { text: Translations.advancement-title; font-size: 22px; }
+            ScrollView {
+                height: parent.height - 68px;
+                VerticalLayout {
+                    spacing: Theme.spacing-small;
+                    Text { text: Translations.advancement-name; }
+                    LineEdit {
+                        text <=> root.advancement-name;
+                        height: Theme.touch-target;
+                    }
+                    Text { text: Translations.advancement-mode; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Button {
+                            text: Translations.adventure-mode;
+                            height: Theme.touch-target;
+                            primary: root.advancement-mode == 0;
+                            clicked => AdvancementLogic.set-advancement-mode(0);
+                        }
+                        Button {
+                            text: Translations.mid-session-mode;
+                            height: Theme.touch-target;
+                            primary: root.advancement-mode == 1;
+                            clicked => AdvancementLogic.set-advancement-mode(1);
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Button {
+                            text: Translations.long-haul-mode;
+                            height: Theme.touch-target;
+                            primary: root.advancement-mode == 2;
+                            clicked => AdvancementLogic.set-advancement-mode(2);
+                        }
+                        Button {
+                            text: Translations.new-cliche-mode;
+                            height: Theme.touch-target;
+                            primary: root.advancement-mode == 3;
+                            clicked => AdvancementLogic.set-advancement-mode(3);
+                        }
+                    }
+                    if root.advancement-mode == 3 : LineEdit {
+                        text <=> root.new-cliche-name;
+                        placeholder-text: Translations.new-cliche-name;
+                        height: Theme.touch-target;
+                    }
+                    Text {
+                        text: Translations.advancement-challenge-help;
+                        wrap: word-wrap;
+                        color: Theme.muted-text;
+                    }
+                    for cliche[index] in root.advancement-cliches : Rectangle {
+                        width: root.width - 32px;
+                        height: 140px;
+                        background: Theme.surface;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.surface-border;
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: Theme.spacing-small;
+                                Text {
+                                    text: cliche.name + " (" + cliche.dice + ")";
+                                    vertical-alignment: center;
+                                }
+                                Button {
+                                    text: cliche.challenged
+                                        ? Translations.advancement-challenged
+                                        : Translations.mark-challenged;
+                                    height: Theme.touch-target;
+                                    clicked => AdvancementLogic.toggle-advancement-challenge(index);
+                                }
+                            }
+                            Button {
+                                text: Translations.roll-advancement;
+                                height: Theme.touch-target;
+                                enabled: cliche.challenged;
+                                primary: true;
+                                clicked => AdvancementLogic.roll-advancement(index);
+                            }
+                            if cliche.result != "" : Text {
+                                text: cliche.result;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Text { text: Translations.advancement-history; font-size: 20px; }
+                    if root.advancement-history.length == 0 : Text {
+                        text: Translations.no-advancements;
+                    }
+                    for record in root.advancement-history : Rectangle {
+                        width: root.width - 32px;
+                        height: 88px;
+                        background: Theme.surface;
+                        border-radius: 8px;
+                        VerticalLayout {
+                            padding: 8px;
+                            Text {
+                                text: record.cliche-name + ": " + record.previous-dice + " → " + record.new-dice;
+                            }
+                            Text {
+                                text: record.adventure + " — "
+                                    + Translations.advancement-mode-name(record.mode)
+                                    + " — " + record.results;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+            Button {
+            text: Translations.back-to-character;
+            height: Theme.touch-target;
+            clicked => { root.screen = Screen.sheet; }
         }
     }
 
@@ -515,14 +823,14 @@ export component MainWindow inherits Window {
         y: parent.height / 3;
         width: parent.width - 32px;
         height: 180px;
-        background: #252b35;
-        border-radius: 12px;
+        background: Theme.surface;
+        border-radius: Theme.radius-medium;
         border-width: 1px;
-        border-color: #4c9aff;
+        border-color: Theme.accent;
 
         VerticalLayout {
             padding: 16px;
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Text { text: Translations.delete-confirm-title; font-size: 20px; }
             Text { text: Translations.delete-confirm-detail; }
             HorizontalLayout {
@@ -545,14 +853,14 @@ export component MainWindow inherits Window {
         y: parent.height / 3;
         width: parent.width - 32px;
         height: 180px;
-        background: #252b35;
-        border-radius: 12px;
+        background: Theme.surface;
+        border-radius: Theme.radius-medium;
         border-width: 1px;
-        border-color: #4c9aff;
+        border-color: Theme.accent;
 
         VerticalLayout {
             padding: 16px;
-            spacing: 8px;
+            spacing: Theme.spacing-small;
             Text { text: Translations.unsaved-title; font-size: 20px; }
             Text { text: Translations.unsaved-detail; }
             HorizontalLayout {
@@ -570,7 +878,7 @@ export component MainWindow inherits Window {
                     text: Translations.save-character;
                     height: 52px;
                     primary: true;
-                    clicked => root.save-character();
+                    clicked => EditorLogic.save-character();
                 }
             }
         }

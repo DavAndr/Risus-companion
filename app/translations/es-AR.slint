@@ -7,6 +7,7 @@ export global Translations {
     out property <string> search-label: "Buscar";
     out property <string> empty-list: "No hay personajes para mostrar.";
     out property <string> new-character: "Nuevo personaje";
+    out property <string> import-character: "Importar ficha JSON";
     out property <string> open-character: "Ver ficha";
     out property <string> duplicate-character: "Duplicar";
     out property <string> delete-character: "Eliminar";
@@ -56,6 +57,47 @@ export global Translations {
     out property <string> error-title: "No se pudo completar la operación";
     out property <string> dismiss-error: "Cerrar";
     out property <string> draft-recovered: "Se recuperó el borrador que quedó sin guardar.";
+    out property <string> settings-title: "Configuración";
+    out property <string> settings-base-dice: "Dados base de creación (para fichas nuevas)";
+    out property <string> settings-max-cliche: "Tope de dados por cliché al crear (1–6)";
+    out property <string> settings-max-hooks: "Máximo de Hooks";
+    out property <string> gm-mode-on: "Modo GM: activado";
+    out property <string> gm-mode-off: "Modo GM: desactivado";
+    out property <string> theme-dark: "Tema: oscuro";
+    out property <string> theme-light: "Tema: claro";
+    out property <string> save-settings: "Guardar configuración";
+    out property <string> game-tools-title: "Herramientas de juego";
+    out property <string> roll-dice: "Resultados";
+    out property <string> roll-sum: "Suma";
+    out property <string> roll-cliche: "Tirar con este cliché";
+    out property <string> game-cliches-title: "Clichés";
+    out property <string> current-dice: "Dados actuales";
+    out property <string> select-cliche: "Elegir";
+    out property <string> back-to-character: "Volver a la ficha";
+    out property <string> export-character: "Exportar JSON";
+    out property <string> share-character: "Compartir";
+    out property <string> advancement-title: "Avance de personaje";
+    out property <string> advancement-name: "Aventura (opcional)";
+    out property <string> advancement-mode: "Tipo de avance";
+    out property <string> adventure-mode: "Fin de aventura";
+    out property <string> mid-session-mode: "Mitad de partida";
+    out property <string> long-haul-mode: "Long-haul";
+    out property <string> new-cliche-mode: "Cliché nuevo";
+    out property <string> new-cliche-name: "Nombre del cliché nuevo";
+    out property <string> advancement-challenge-help: "Marcá los clichés desafiados. En Long-haul se tira solo por uno.";
+    out property <string> advancement-challenged: "Desafiado";
+    out property <string> mark-challenged: "Marcar desafío";
+    out property <string> roll-advancement: "Tirar avance";
+    out property <string> advancement-history: "Historial de avances";
+    out property <string> no-advancements: "Todavía no hay avances registrados.";
+
+    public pure function advancement-mode-name(mode: int) -> string {
+        if mode == 0 { return "Fin de aventura"; }
+        if mode == 1 { return "Salto a mitad de partida"; }
+        if mode == 2 { return "Long-haul"; }
+        if mode == 3 { return "Cliché nuevo"; }
+        return "Avance";
+    }
 
     public pure function validation-message(code: string) -> string {
         if code == "empty-name" { return "El nombre del personaje no puede quedar vacío."; }
@@ -67,10 +109,8 @@ export global Translations {
         if code == "too-many-hooks" { return "Se supera la cantidad máxima de Hooks."; }
         if code == "budget-exceeded" { return "El gasto supera el presupuesto disponible."; }
         if code == "unspent-budget" { return "Quedaron dados del presupuesto sin gastar."; }
-        if code == "missing-creation-budget" { return "Definí el presupuesto base de creación para esta ficha."; }
         if code == "duplicate-cliche" { return "Hay nombres de clichés repetidos."; }
         if code == "lucky-shots-usage-exceeded" { return "Los usos de Lucky Shots superan los comprados."; }
-        if code == "unsupported-schema-version" { return "La ficha usa una versión de datos no compatible."; }
         return "Revisá este dato de la ficha.";
     }
 }

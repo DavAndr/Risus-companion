@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CHARACTER_SCHEMA_VERSION, Character, CreationSettings};
+use crate::{Character, CreationSettings};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -23,10 +23,8 @@ pub enum ValidationCode {
     TooManyHooks,
     BudgetExceeded,
     UnspentBudget,
-    MissingCreationBudget,
     DuplicateCliche,
     LuckyShotsUsageExceeded,
-    UnsupportedSchemaVersion,
 }
 
 impl ValidationCode {
@@ -41,10 +39,8 @@ impl ValidationCode {
             Self::TooManyHooks => "too-many-hooks",
             Self::BudgetExceeded => "budget-exceeded",
             Self::UnspentBudget => "unspent-budget",
-            Self::MissingCreationBudget => "missing-creation-budget",
             Self::DuplicateCliche => "duplicate-cliche",
             Self::LuckyShotsUsageExceeded => "lucky-shots-usage-exceeded",
-            Self::UnsupportedSchemaVersion => "unsupported-schema-version",
         }
     }
 }
@@ -80,10 +76,6 @@ pub fn validate_character(
         report(Severity::Error, ValidationCode::EmptyName);
     }
 
-    if character.schema_version != CHARACTER_SCHEMA_VERSION {
-        report(Severity::Error, ValidationCode::UnsupportedSchemaVersion);
-    }
-
     if character.cliches.is_empty() {
         report(Severity::Error, ValidationCode::NoCliches);
     }
@@ -111,16 +103,12 @@ pub fn validate_character(
     if character.hooks.iter().any(|hook| hook.trim().is_empty()) {
         report(Severity::Warning, ValidationCode::EmptyHook);
     }
-    if non_empty_hooks > usize::from(settings.max_hooks) {
+    if non_empty_hooks as u32 > settings.max_hooks {
         report(Severity::Error, ValidationCode::TooManyHooks);
     }
 
     if character.lucky_shots_used > character.lucky_shots_total() {
         report(Severity::Error, ValidationCode::LuckyShotsUsageExceeded);
-    }
-
-    if character.creation_budget.is_none() {
-        report(Severity::Error, ValidationCode::MissingCreationBudget);
     }
 
     let budget = character.budget();
@@ -140,7 +128,7 @@ mod tests {
     };
 
     fn grolfnar() -> Character {
-        let mut character = Character::new("Grolfnar Vainsson");
+        let mut character = Character::new("Grolfnar Vainsson", 10);
         character.cliches = [
             ("Vikingo", 4),
             ("Apostador", 3),
@@ -155,7 +143,7 @@ mod tests {
             tools: String::new(),
         })
         .collect();
-        character.creation_budget = Some(10);
+        character.creation_budget = 10;
         character
     }
 
@@ -178,7 +166,7 @@ mod tests {
 
     #[test]
     fn exceeding_creation_limit_is_an_error_but_a_gm_warning() {
-        let mut character = Character::new("Hechicero");
+        let mut character = Character::new("Hechicero", 10);
         character.cliches.push(Cliche {
             name: "Hechicero".to_string(),
             dice: 5,
@@ -207,7 +195,7 @@ mod tests {
 
     #[test]
     fn double_pump_costs_twice_the_dice_budget() {
-        let mut character = Character::new("Hechicero");
+        let mut character = Character::new("Hechicero", 10);
         character.cliches.push(Cliche {
             name: "Hechicero".to_string(),
             dice: 5,
@@ -226,7 +214,7 @@ mod tests {
 
     #[test]
     fn invalid_name_and_no_cliches_are_reported() {
-        let character = Character::new("  ");
+        let character = Character::new("  ", 10);
         let issues = validate_character(&character, &CreationSettings::default());
 
         assert!(has_issue(
@@ -237,18 +225,6 @@ mod tests {
         assert!(has_issue(
             &issues,
             ValidationCode::NoCliches,
-            Severity::Error
-        ));
-    }
-
-    #[test]
-    fn missing_creation_budget_is_reported() {
-        let character = Character::new("Aventurero");
-        let issues = validate_character(&character, &CreationSettings::default());
-
-        assert!(has_issue(
-            &issues,
-            ValidationCode::MissingCreationBudget,
             Severity::Error
         ));
     }
