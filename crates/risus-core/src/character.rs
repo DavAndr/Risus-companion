@@ -173,6 +173,120 @@ impl Character {
 
         RuleBudget { total, spent }
     }
+
+    pub fn creation_rule_budget(&self) -> RuleBudget {
+        let hooks_bonus = self
+            .hooks
+            .iter()
+            .filter(|hook| !hook.trim().is_empty())
+            .count()
+            .min(u32::MAX as usize) as u32;
+        let tale_bonus = u32::from(
+            self.tale
+                .as_deref()
+                .is_some_and(|tale| !tale.trim().is_empty()),
+        );
+        let total = self
+            .creation_budget
+            .saturating_add(hooks_bonus)
+            .saturating_add(tale_bonus);
+        let cliche_cost = self.cliches.iter().fold(0_u32, |spent, cliche| {
+            let creation_dice = match self.creation_cliche_state(cliche) {
+                CreationClicheState::Original(dice) => dice,
+                CreationClicheState::AddedByAdvancement => 0,
+            };
+            spent.saturating_add(u32::from(creation_dice) * if cliche.double_pump { 2 } else { 1 })
+        });
+        let spent = cliche_cost.saturating_add(self.lucky_shots_dice);
+
+        RuleBudget { total, spent }
+    }
+
+    pub(crate) fn creation_cliche_state(&self, cliche: &Cliche) -> CreationClicheState {
+        let cliche_name = cliche.name.trim().to_lowercase();
+        let exact_records = self
+            .advancement_history
+            .iter()
+            .filter(|record| record.cliche_name.trim().to_lowercase() == cliche_name)
+            .collect::<Vec<_>>();
+
+        if !exact_records.is_empty() {
+            if exact_records
+                .iter()
+                .any(|record| record.mode == AdvancementMode::NewCliche)
+            {
+                return CreationClicheState::AddedByAdvancement;
+            }
+            if let Some(dice) = creation_dice_from_records(&exact_records, cliche.dice) {
+                return CreationClicheState::Original(dice);
+            }
+            return CreationClicheState::Original(cliche.dice);
+        }
+
+        let current_names = self
+            .cliches
+            .iter()
+            .map(|item| item.name.trim().to_lowercase())
+            .collect::<Vec<_>>();
+        let mut unmatched_groups = Vec::new();
+        let mut seen_names = Vec::new();
+        for record in &self.advancement_history {
+            let name = record.cliche_name.trim().to_lowercase();
+            if current_names.contains(&name) || seen_names.contains(&name) {
+                continue;
+            }
+            seen_names.push(name.clone());
+            let group = self
+                .advancement_history
+                .iter()
+                .filter(|item| item.cliche_name.trim().to_lowercase() == name)
+                .collect::<Vec<_>>();
+            unmatched_groups.push(group);
+        }
+
+        let matching = unmatched_groups
+            .into_iter()
+            .filter(|group| {
+                group
+                    .last()
+                    .is_some_and(|record| record.new_dice == cliche.dice)
+            })
+            .collect::<Vec<_>>();
+        if matching.len() != 1 {
+            return CreationClicheState::Original(cliche.dice);
+        }
+        let group = &matching[0];
+        if group
+            .iter()
+            .any(|record| record.mode == AdvancementMode::NewCliche)
+        {
+            return CreationClicheState::AddedByAdvancement;
+        }
+        creation_dice_from_records(group, cliche.dice)
+            .map(CreationClicheState::Original)
+            .unwrap_or(CreationClicheState::Original(cliche.dice))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CreationClicheState {
+    Original(u8),
+    AddedByAdvancement,
+}
+
+fn creation_dice_from_records(records: &[&AdvancementRecord], current_dice: u8) -> Option<u8> {
+    let first = records.first()?;
+    let mut expected = first.previous_dice;
+    if expected == 0 {
+        return None;
+    }
+    for record in records {
+        if record.previous_dice != expected || record.new_dice != expected.checked_add(1)? {
+            return None;
+        }
+        expected = record.new_dice;
+    }
+    (expected == current_dice).then_some(first.previous_dice)
 }
 
 fn legacy_creation_budget() -> u32 {

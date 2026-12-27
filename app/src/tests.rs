@@ -2,7 +2,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use slint::Model;
 
-use risus_core::Character;
+use risus_core::{AdvancementMode, Character, Cliche, apply_advancement};
 use risus_store::{
     AppSettings, CharacterListing, CharacterRepository, CharacterStorage, DraftRepository,
     SettingsRepository, StoreError,
@@ -10,7 +10,7 @@ use risus_store::{
 
 use super::{
     BackAction, CharacterLibrary, DraftSaver, EditorSession, adjust_scene_dice, back_target,
-    filter_ascii_digits, load_initial_state, sync_model, to_slint_int,
+    filter_ascii_digits, load_initial_state, open_editor, save_draft, sync_model, to_slint_int,
 };
 
 struct FakeStorage {
@@ -171,6 +171,46 @@ fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
     saver.cancel();
     saver.flush().expect("flush cancelado");
     assert_eq!(*count.borrow(), 1);
+}
+
+#[test]
+fn editor_save_path_saves_name_only_edit_of_advanced_character() {
+    let count = Rc::new(RefCell::new(0));
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        settings_error: false,
+        save_count: Rc::clone(&count),
+    });
+    let (initial_state, _) = load_initial_state(storage);
+    let state = Rc::new(RefCell::new(initial_state));
+    let window = super::MainWindow::new().expect("crear ventana");
+
+    let mut character = Character::new("Aventurero", 10);
+    character.cliches = [("Vikingo", 4), ("Apostador", 3), ("Mujeriego", 3)]
+        .into_iter()
+        .map(|(name, dice)| Cliche {
+            name: name.to_string(),
+            dice,
+            double_pump: false,
+            tools: String::new(),
+        })
+        .collect();
+    apply_advancement(
+        &mut character,
+        0,
+        vec![2, 2, 2, 2],
+        AdvancementMode::Adventure,
+        "Primera aventura",
+        None,
+    )
+    .expect("avance");
+
+    open_editor(&window, &state, character);
+    window.set_character_name("Renombrado".into());
+    save_draft(&window, &state);
+
+    assert_eq!(state.borrow().library.all().len(), 1);
+    assert_eq!(state.borrow().library.all()[0].name, "Renombrado");
 }
 
 #[test]

@@ -401,7 +401,7 @@ pub(crate) fn refresh_editor_feedback(
         return;
     };
     let settings = state.borrow().settings.creation;
-    let budget = character.budget();
+    let budget = character.creation_rule_budget();
     window.set_budget_spent(to_slint_int(budget.spent));
     window.set_budget_total(to_slint_int(budget.total));
     window.set_budget_exceeded(budget.is_exceeded());
