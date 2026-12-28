@@ -1,4 +1,7 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use slint::Model;
 
@@ -15,6 +18,7 @@ use super::{
 
 struct FakeStorage {
     draft_error: bool,
+    draft_save_error: Rc<Cell<bool>>,
     settings_error: bool,
     save_count: Rc<RefCell<usize>>,
 }
@@ -57,7 +61,15 @@ impl DraftRepository for FakeStorage {
     }
     fn save_draft(&self, _character: &Character) -> Result<(), StoreError> {
         *self.save_count.borrow_mut() += 1;
-        Ok(())
+        if self.draft_save_error.get() {
+            Err(StoreError::Io {
+                operation: "guardar",
+                path: "draft.json".into(),
+                source: std::io::Error::other("fallo de prueba"),
+            })
+        } else {
+            Ok(())
+        }
     }
     fn delete_draft(&self, _id: risus_core::CharacterId) -> Result<bool, StoreError> {
         Ok(false)
@@ -139,6 +151,7 @@ fn game_dice_adjust_by_exactly_one_and_stay_within_bounds() {
 fn initial_state_uses_default_settings_when_settings_are_corrupt() {
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: true,
         save_count: Rc::new(RefCell::new(0)),
     });
@@ -156,6 +169,7 @@ fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
     let count = Rc::new(RefCell::new(0));
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: false,
         save_count: Rc::clone(&count),
     });
@@ -174,10 +188,66 @@ fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
 }
 
 #[test]
+fn failed_draft_flush_preserves_pending_save_for_retry() {
+    let count = Rc::new(RefCell::new(0));
+    let draft_save_error = Rc::new(Cell::new(true));
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        draft_save_error: Rc::clone(&draft_save_error),
+        settings_error: false,
+        save_count: Rc::clone(&count),
+    });
+    let mut saver = DraftSaver::new(storage);
+    saver.mark_changed(Character::new("Borrador", 10));
+
+    assert!(saver.flush().is_err());
+    assert!(saver.pending.is_some());
+
+    draft_save_error.set(false);
+    saver.flush().expect("retry de borrador");
+    assert!(saver.pending.is_none());
+}
+
+#[test]
+fn draft_timer_reports_failure_once_and_recovers() {
+    let count = Rc::new(RefCell::new(0));
+    let draft_save_error = Rc::new(Cell::new(true));
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        draft_save_error: Rc::clone(&draft_save_error),
+        settings_error: false,
+        save_count: Rc::clone(&count),
+    });
+    let errors = Rc::new(Cell::new(0));
+    let successes = Rc::new(Cell::new(0));
+    let character = Character::new("Borrador", 10);
+
+    let error_count = Rc::clone(&errors);
+    let success_count = Rc::clone(&successes);
+    DraftSaver::save_and_report(&storage, &character, &|result| match result {
+        Ok(()) => success_count.set(success_count.get() + 1),
+        Err(_) => error_count.set(error_count.get() + 1),
+    });
+    assert_eq!(errors.get(), 1);
+    assert_eq!(successes.get(), 0);
+
+    draft_save_error.set(false);
+    let error_count = Rc::clone(&errors);
+    let success_count = Rc::clone(&successes);
+    DraftSaver::save_and_report(&storage, &character, &|result| match result {
+        Ok(()) => success_count.set(success_count.get() + 1),
+        Err(_) => error_count.set(error_count.get() + 1),
+    });
+    assert_eq!(errors.get(), 1);
+    assert_eq!(successes.get(), 1);
+}
+
+#[test]
 fn editor_save_path_saves_name_only_edit_of_advanced_character() {
     let count = Rc::new(RefCell::new(0));
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: false,
         save_count: Rc::clone(&count),
     });
@@ -244,6 +314,7 @@ fn sync_model_updates_equal_and_different_lengths() {
 fn character_library_updates_cache_only_after_successful_save() {
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: false,
         save_count: Rc::new(RefCell::new(0)),
     });
@@ -257,6 +328,7 @@ fn character_library_updates_cache_only_after_successful_save() {
 fn initial_state_drops_corrupt_draft_with_warning() {
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: true,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: false,
         save_count: Rc::new(RefCell::new(0)),
     });

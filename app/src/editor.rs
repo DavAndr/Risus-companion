@@ -154,17 +154,24 @@ pub(crate) fn save_character_to_repository(
     window.set_error_message("".into());
 }
 
-pub(crate) fn persist_current_draft(
-    _window: &MainWindow,
-    state: &Rc<std::cell::RefCell<AppState>>,
-) {
+pub(crate) fn persist_current_draft(window: &MainWindow, state: &Rc<std::cell::RefCell<AppState>>) {
     let draft = state.borrow().draft.clone();
     if let Some(draft) = draft {
         if let Ok(mut app_state) = state.try_borrow_mut() {
             if let Some(session) = app_state.editor.as_mut() {
                 session.draft = draft.clone();
             }
-            app_state.draft_saver.mark_changed(draft);
+            let weak = window.as_weak();
+            app_state
+                .draft_saver
+                .mark_changed_with_result(draft, move |result| {
+                    if let Some(window) = weak.upgrade() {
+                        match result {
+                            Ok(()) => window.set_error_message("".into()),
+                            Err(error) => set_error(&window, error),
+                        }
+                    }
+                });
         }
     } else {
         state.borrow_mut().draft_saver.cancel();
