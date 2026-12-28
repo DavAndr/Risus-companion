@@ -49,3 +49,37 @@ pub(crate) fn create_file_picker() -> Rc<dyn FilePicker> {
         Rc::new(AndroidFilePicker)
     }
 }
+
+fn request_android_export(
+    suggested_name: &str,
+    contents: Vec<u8>,
+    share: bool,
+    request: impl FnOnce(&[u8], &str, bool) -> Result<(), String>,
+) -> Result<(), PlatformError> {
+    request(&contents, suggested_name, share).map_err(PlatformError::Failure)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_export_request_receives_contents() {
+        let mut captured = None;
+        let result = request_android_export(
+            "Ficha.json",
+            vec![1, 2, 3],
+            false,
+            |contents, filename, share| {
+                captured = Some((contents.to_vec(), filename.to_string(), share));
+                Ok(())
+            },
+        );
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            captured,
+            Some((vec![1, 2, 3], "Ficha.json".to_string(), false))
+        );
+    }
+}

@@ -7,8 +7,6 @@ import android.net.Uri;
 import android.os.Bundle;
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 
@@ -17,7 +15,10 @@ public final class RisusActivity extends NativeActivity {
     private static final int REQUEST_EXPORT = 7402;
     private static final int MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
-    private String pendingExportPath;
+    private static final String STATE_PENDING_EXPORT_CONTENTS = "pending_export_contents";
+    private static final String STATE_SHARE_AFTER_EXPORT = "share_after_export";
+
+    private byte[] pendingExportContents;
     private boolean shareAfterExport;
 
     private static native void nativeOnImport(int status, byte[] contents, String detail);
@@ -36,9 +37,27 @@ public final class RisusActivity extends NativeActivity {
         });
     }
 
-    public void requestExport(String sourcePath, String fileName, boolean share) {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingExportContents = savedInstanceState.getByteArray(STATE_PENDING_EXPORT_CONTENTS);
+            shareAfterExport = savedInstanceState.getBoolean(STATE_SHARE_AFTER_EXPORT, false);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        if (pendingExportContents != null) {
+            outState.putByteArray(STATE_PENDING_EXPORT_CONTENTS, pendingExportContents);
+            outState.putBoolean(STATE_SHARE_AFTER_EXPORT, shareAfterExport);
+        }
+        super.onSaveInstanceState(outState);
+    }
+
+    public void requestExport(byte[] contents, String fileName, boolean share) {
         runOnUiThread(() -> {
-            pendingExportPath = sourcePath;
+            pendingExportContents = contents;
             shareAfterExport = share;
             try {
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -96,16 +115,14 @@ public final class RisusActivity extends NativeActivity {
             return;
         }
         Uri destination = data.getData();
-        try (InputStream input = new FileInputStream(new File(pendingExportPath));
-             OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
+        try (OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
             if (output == null) {
                 throw new IllegalStateException("El proveedor no abrió el archivo de destino.");
             }
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
+            if (pendingExportContents == null) {
+                throw new IllegalStateException("No hay contenido pendiente para exportar.");
             }
+            output.write(pendingExportContents);
             output.flush();
             boolean shouldShare = shareAfterExport;
             clearPendingExport();
@@ -129,7 +146,7 @@ public final class RisusActivity extends NativeActivity {
     }
 
     private void clearPendingExport() {
-        pendingExportPath = null;
+        pendingExportContents = null;
         shareAfterExport = false;
     }
 }
