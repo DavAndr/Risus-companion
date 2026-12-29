@@ -161,8 +161,11 @@ Android requiere Android SDK, NDK, Java, `cargo-apk` y los targets
 `aarch64-linux-android`/`x86_64-linux-android`. Los comandos completos están
 en `README.md`.
 
-El snapshot documentado es
-`c8ebc2f6f497bf50b7d580bf166094a5411a753f`.
+El snapshot de código observado es el commit
+`f2cde777f9d032d61c51c1f47b391aabc7b1cf0a` de la rama
+`refactor/estructura`, con cambios locales pendientes en
+`app/src/tests.rs` y `app/src/transfer.rs`. La documentación de este
+directorio se actualizó contra ese estado.
 
 ## Fuentes principales
 

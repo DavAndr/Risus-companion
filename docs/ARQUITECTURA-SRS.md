@@ -1,18 +1,22 @@
 # Arquitectura y requisitos — Risus Companion
 
-Este documento refleja el código del snapshot `c8ebc2f6f497bf50b7d580bf166094a5411a753f`.
-Las afirmaciones de comportamiento deben verificarse contra los archivos indicados.
+Este documento refleja el código del commit
+`f2cde777f9d032d61c51c1f47b391aabc7b1cf0a` de la rama
+`refactor/estructura`, con cambios locales pendientes en
+`app/src/tests.rs` y `app/src/transfer.rs`. Las afirmaciones de
+comportamiento deben verificarse contra los archivos indicados.
 
 ## Estado del snapshot
 
 - Rama: `refactor/estructura`
-- Commit: `c8ebc2f6f497bf50b7d580bf166094a5411a753f`
+- Commit: `f2cde777f9d032d61c51c1f47b391aabc7b1cf0a`
 - Fecha del commit: 2026-12-28
-- Estado de pruebas: `cargo test --workspace` pasó con 61 tests.
+- Estado de pruebas: `cargo test --workspace` pasó con 62 tests.
 - Clippy: `cargo clippy --workspace --all-targets` pasó con advertencias existentes.
 - Formato: `cargo fmt --all --check` pasó.
-- Android: el target `x86_64-linux-android` compila; el APK universal release
-  se instaló en el emulador y se verificó export/share.
+- Android: `cargo check -p risus-companion-app --lib --target
+  x86_64-linux-android` pasó. El APK universal release y export/share fueron
+  verificados en un snapshot anterior; no se reejecutaron en esta actualización.
 
 ## Arquitectura
 
@@ -144,11 +148,11 @@ pero no se corrigió en Phase 2.
 
 | ID | Comando/resultado | Estado |
 |---|---|---|
-| BUILD-001 | `cargo test --workspace` | Pasó, 61 tests |
+| BUILD-001 | `cargo test --workspace` | Pasó, 62 tests |
 | BUILD-002 | `cargo clippy --workspace --all-targets` | Pasó con advertencias existentes |
 | BUILD-003 | `cargo fmt --all --check` | Pasó |
 | BUILD-004 | `cargo check -p risus-companion-app --lib --target x86_64-linux-android` | Pasó |
-| BUILD-005 | `scripts/Build-Android.ps1 -Target universal -Release` | Pasó |
+| BUILD-005 | `scripts/Build-Android.ps1 -Target universal -Release` | Verificación anterior; no reejecutada en esta actualización |
 | BUILD-006 | Exportación SAF en emulador, archivo completo | Verificado en emulador |
 | BUILD-007 | Share SAF en emulador, chooser abierto | Verificado parcialmente |
 | BUILD-008 | Flush al pausar/detener Android | No verificado; GAP-009 |
