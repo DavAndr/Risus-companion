@@ -92,13 +92,21 @@ pub(crate) fn export_character(
             }
         }
     });
+    invoke_export_picker(state, share, &filename, contents, on_done);
+}
+
+pub(crate) fn invoke_export_picker(
+    state: &Rc<std::cell::RefCell<AppState>>,
+    share: bool,
+    filename: &str,
+    contents: Vec<u8>,
+    on_done: Box<dyn FnOnce(Result<(), crate::platform::PlatformError>)>,
+) {
+    let picker = Rc::clone(&state.borrow().picker);
     if share {
-        state.borrow().picker.share(&filename, contents, on_done);
+        picker.share(filename, contents, on_done);
     } else {
-        state
-            .borrow()
-            .picker
-            .save_export(&filename, contents, on_done);
+        picker.save_export(filename, contents, on_done);
     }
 }
 

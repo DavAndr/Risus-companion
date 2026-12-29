@@ -13,7 +13,8 @@ use risus_store::{
 
 use super::{
     BackAction, CharacterLibrary, DraftSaver, EditorSession, adjust_scene_dice, back_target,
-    filter_ascii_digits, load_initial_state, open_editor, save_draft, sync_model, to_slint_int,
+    filter_ascii_digits, invoke_export_picker, load_initial_state, open_editor, save_draft,
+    sync_model, to_slint_int,
 };
 use crate::platform::{FilePicker, PickedFile, PlatformError};
 
@@ -47,6 +48,32 @@ impl FilePicker for CancelPicker {
         _on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
     ) {
         panic!("share no debería llamarse");
+    }
+}
+
+struct SynchronousPicker;
+
+impl FilePicker for SynchronousPicker {
+    fn pick_import(&self, on_done: Box<dyn FnOnce(Result<PickedFile, PlatformError>)>) {
+        on_done(Err(PlatformError::Cancelled));
+    }
+
+    fn save_export(
+        &self,
+        _suggested_name: &str,
+        _contents: Vec<u8>,
+        on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
+    ) {
+        on_done(Ok(()));
+    }
+
+    fn share(
+        &self,
+        _suggested_name: &str,
+        _contents: Vec<u8>,
+        on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
+    ) {
+        on_done(Ok(()));
     }
 }
 
@@ -233,6 +260,33 @@ fn failed_draft_flush_preserves_pending_save_for_retry() {
     draft_save_error.set(false);
     saver.flush().expect("retry de borrador");
     assert!(saver.pending.is_none());
+}
+
+#[test]
+fn synchronous_export_callback_can_mutate_app_state() {
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
+        settings_error: false,
+        save_count: Rc::new(RefCell::new(0)),
+    });
+    let (initial_state, _) = load_initial_state(storage);
+    let state = Rc::new(RefCell::new(initial_state));
+    state.borrow_mut().picker = Rc::new(SynchronousPicker);
+    state.borrow_mut().io_pending = true;
+
+    let callback_state = Rc::clone(&state);
+    invoke_export_picker(
+        &state,
+        false,
+        "Ficha.json",
+        Vec::new(),
+        Box::new(move |_| {
+            callback_state.borrow_mut().io_pending = false;
+        }),
+    );
+
+    assert!(!state.borrow().io_pending);
 }
 
 #[test]
