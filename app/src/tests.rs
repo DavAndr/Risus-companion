@@ -15,12 +15,39 @@ use super::{
     BackAction, CharacterLibrary, DraftSaver, EditorSession, adjust_scene_dice, back_target,
     filter_ascii_digits, load_initial_state, open_editor, save_draft, sync_model, to_slint_int,
 };
+use crate::platform::{FilePicker, PickedFile, PlatformError};
 
 struct FakeStorage {
     draft_error: bool,
     draft_save_error: Rc<Cell<bool>>,
     settings_error: bool,
     save_count: Rc<RefCell<usize>>,
+}
+
+struct CancelPicker;
+
+impl FilePicker for CancelPicker {
+    fn pick_import(&self, on_done: Box<dyn FnOnce(Result<PickedFile, PlatformError>)>) {
+        on_done(Err(PlatformError::Cancelled));
+    }
+
+    fn save_export(
+        &self,
+        _suggested_name: &str,
+        _contents: Vec<u8>,
+        _on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
+    ) {
+        panic!("save_export no debería llamarse");
+    }
+
+    fn share(
+        &self,
+        _suggested_name: &str,
+        _contents: Vec<u8>,
+        _on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
+    ) {
+        panic!("share no debería llamarse");
+    }
 }
 
 impl CharacterRepository for FakeStorage {
@@ -251,7 +278,8 @@ fn editor_save_path_saves_name_only_edit_of_advanced_character() {
         settings_error: false,
         save_count: Rc::clone(&count),
     });
-    let (initial_state, _) = load_initial_state(storage);
+    let (mut initial_state, _) = load_initial_state(storage);
+    initial_state.picker = Rc::new(CancelPicker);
     let state = Rc::new(RefCell::new(initial_state));
     let window = super::MainWindow::new().expect("crear ventana");
 
@@ -281,6 +309,10 @@ fn editor_save_path_saves_name_only_edit_of_advanced_character() {
 
     assert_eq!(state.borrow().library.all().len(), 1);
     assert_eq!(state.borrow().library.all()[0].name, "Renombrado");
+
+    super::import_character(&window, &state);
+
+    assert!(!state.borrow().io_pending);
 }
 
 #[test]

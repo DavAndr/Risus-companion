@@ -10,7 +10,8 @@ pub(crate) fn import_character(window: &MainWindow, state: &Rc<std::cell::RefCel
     state.borrow_mut().io_pending = true;
     let weak = window.as_weak();
     let app_state = Rc::clone(state);
-    state.borrow().picker.pick_import(Box::new(move |result| {
+    let picker = Rc::clone(&state.borrow().picker);
+    picker.pick_import(Box::new(move |result| {
         if let Some(window) = weak.upgrade() {
             app_state.borrow_mut().io_pending = false;
             match result {

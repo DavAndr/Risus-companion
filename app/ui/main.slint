@@ -263,7 +263,7 @@ export component MainWindow inherits Window {
         }
 
         ListView {
-            height: parent.height - 240px;
+            vertical-stretch: 1;
             for character in root.characters : Rectangle {
                 height: 132px;
                 background: Theme.surface;
