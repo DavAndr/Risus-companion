@@ -90,7 +90,10 @@ pub fn validate_character(
 
         if !(1..=6).contains(&cliche.dice) {
             report(Severity::Error, ValidationCode::ClicheDiceOutOfRange);
-        } else if cliche.dice > settings.max_cliche_dice {
+        } else if let crate::character::CreationClicheState::Original(creation_dice) =
+            character.creation_cliche_state(cliche)
+            && creation_dice > settings.max_cliche_dice
+        {
             report(Severity::Error, ValidationCode::ClicheAboveCreationLimit);
         }
     }
@@ -111,7 +114,7 @@ pub fn validate_character(
         report(Severity::Error, ValidationCode::LuckyShotsUsageExceeded);
     }
 
-    let budget = character.budget();
+    let budget = character.creation_rule_budget();
     if budget.is_exceeded() {
         report(Severity::Error, ValidationCode::BudgetExceeded);
     } else if budget.remaining() > 0 {
@@ -124,7 +127,8 @@ pub fn validate_character(
 #[cfg(test)]
 mod tests {
     use crate::{
-        Character, Cliche, CreationSettings, Severity, ValidationCode, validate_character,
+        AdvancementMode, Character, Cliche, CreationSettings, Severity, ValidationCode,
+        apply_advancement, validate_character,
     };
 
     fn grolfnar() -> Character {
@@ -225,6 +229,162 @@ mod tests {
         assert!(has_issue(
             &issues,
             ValidationCode::NoCliches,
+            Severity::Error
+        ));
+    }
+
+    #[test]
+    fn advanced_characters_reproduce_creation_limit_validation() {
+        let mut character = Character::new("Aventurero", 10);
+        character.cliches = [("Vikingo", 4), ("Apostador", 3), ("Mujeriego", 3)]
+            .into_iter()
+            .map(|(name, dice)| Cliche {
+                name: name.to_string(),
+                dice,
+                double_pump: false,
+                tools: String::new(),
+            })
+            .collect();
+
+        apply_advancement(
+            &mut character,
+            0,
+            vec![2, 2, 2, 2],
+            AdvancementMode::Adventure,
+            "Primera aventura",
+            None,
+        )
+        .expect("avance de 4 a 5");
+        let issues = validate_character(&character, &CreationSettings::default());
+        assert!(!has_issue(
+            &issues,
+            ValidationCode::ClicheAboveCreationLimit,
+            Severity::Error
+        ));
+        assert!(!has_issue(
+            &issues,
+            ValidationCode::BudgetExceeded,
+            Severity::Error
+        ));
+        assert_eq!(character.creation_rule_budget().spent, 10);
+
+        let gm_settings = CreationSettings {
+            gm_mode: true,
+            ..CreationSettings::default()
+        };
+        let gm_issues = validate_character(&character, &gm_settings);
+        assert!(
+            !gm_issues
+                .iter()
+                .any(|issue| issue.code == ValidationCode::ClicheAboveCreationLimit)
+        );
+
+        let mut double_pump = Character::new("Doble bomba", 14);
+        double_pump.cliches = [
+            ("Vikingo", 4, true),
+            ("Apostador", 3, false),
+            ("Mujeriego", 3, false),
+        ]
+        .into_iter()
+        .map(|(name, dice, double_pump)| Cliche {
+            name: name.to_string(),
+            dice,
+            double_pump,
+            tools: String::new(),
+        })
+        .collect();
+        apply_advancement(
+            &mut double_pump,
+            0,
+            vec![2, 2, 2, 2],
+            AdvancementMode::Adventure,
+            "Doble bomba",
+            None,
+        )
+        .expect("avance de doble bomba");
+        assert!(
+            !validate_character(&double_pump, &CreationSettings::default())
+                .iter()
+                .any(|issue| issue.code == ValidationCode::ClicheAboveCreationLimit)
+        );
+
+        let mut new_cliche = character.clone();
+        apply_advancement(
+            &mut new_cliche,
+            0,
+            vec![2, 2, 2, 2, 2],
+            AdvancementMode::NewCliche,
+            "Nueva cliche",
+            Some("Explorador"),
+        )
+        .expect("avance con cliché nuevo");
+        assert!(
+            !validate_character(&new_cliche, &CreationSettings::default())
+                .iter()
+                .any(|issue| issue.code == ValidationCode::BudgetExceeded)
+        );
+        assert_eq!(new_cliche.creation_rule_budget().spent, 10);
+
+        let mut repeated = character.clone();
+        apply_advancement(
+            &mut repeated,
+            0,
+            vec![2, 2, 2, 2, 2],
+            AdvancementMode::Adventure,
+            "Segunda aventura",
+            None,
+        )
+        .expect("avance de 5 a 6");
+        assert!(
+            !validate_character(&repeated, &CreationSettings::default())
+                .iter()
+                .any(|issue| issue.code == ValidationCode::ClicheAboveCreationLimit)
+        );
+        assert_eq!(repeated.creation_rule_budget().spent, 10);
+
+        let mut renamed = character.clone();
+        renamed.cliches[0].name = "Vikingo renombrado".to_string();
+        assert!(
+            !validate_character(&renamed, &CreationSettings::default())
+                .iter()
+                .any(|issue| issue.code == ValidationCode::ClicheAboveCreationLimit)
+        );
+
+        let mut removed = character.clone();
+        removed.cliches.remove(0);
+        assert!(
+            !validate_character(&removed, &CreationSettings::default())
+                .iter()
+                .any(|issue| issue.code == ValidationCode::ClicheAboveCreationLimit)
+        );
+        assert_eq!(removed.advancement_history[0].cliche_name, "Vikingo");
+
+        let duplicate = character.duplicate();
+        assert!(
+            !validate_character(&duplicate, &CreationSettings::default())
+                .iter()
+                .any(|issue| issue.code == ValidationCode::ClicheAboveCreationLimit)
+        );
+        let round_trip = serde_json::from_slice::<Character>(
+            &serde_json::to_vec(&character).expect("serializar personaje avanzado"),
+        )
+        .expect("deserializar personaje avanzado");
+        assert!(
+            !validate_character(&round_trip, &CreationSettings::default())
+                .iter()
+                .any(|issue| issue.code == ValidationCode::ClicheAboveCreationLimit)
+        );
+
+        let mut brand_new = Character::new("Nuevo", 10);
+        brand_new.cliches.push(Cliche {
+            name: "Demasiado".to_string(),
+            dice: 5,
+            double_pump: false,
+            tools: String::new(),
+        });
+        assert!(has_issue(
+            &validate_character(&brand_new, &CreationSettings::default()),
+            ValidationCode::ClicheAboveCreationLimit,
             Severity::Error
         ));
     }

@@ -1,8 +1,11 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use slint::Model;
 
-use risus_core::Character;
+use risus_core::{AdvancementMode, Character, Cliche, apply_advancement};
 use risus_store::{
     AppSettings, CharacterListing, CharacterRepository, CharacterStorage, DraftRepository,
     SettingsRepository, StoreError,
@@ -10,13 +13,41 @@ use risus_store::{
 
 use super::{
     BackAction, CharacterLibrary, DraftSaver, EditorSession, adjust_scene_dice, back_target,
-    filter_ascii_digits, load_initial_state, sync_model, to_slint_int,
+    filter_ascii_digits, load_initial_state, open_editor, save_draft, sync_model, to_slint_int,
 };
+use crate::platform::{FilePicker, PickedFile, PlatformError};
 
 struct FakeStorage {
     draft_error: bool,
+    draft_save_error: Rc<Cell<bool>>,
     settings_error: bool,
     save_count: Rc<RefCell<usize>>,
+}
+
+struct CancelPicker;
+
+impl FilePicker for CancelPicker {
+    fn pick_import(&self, on_done: Box<dyn FnOnce(Result<PickedFile, PlatformError>)>) {
+        on_done(Err(PlatformError::Cancelled));
+    }
+
+    fn save_export(
+        &self,
+        _suggested_name: &str,
+        _contents: Vec<u8>,
+        _on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
+    ) {
+        panic!("save_export no debería llamarse");
+    }
+
+    fn share(
+        &self,
+        _suggested_name: &str,
+        _contents: Vec<u8>,
+        _on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
+    ) {
+        panic!("share no debería llamarse");
+    }
 }
 
 impl CharacterRepository for FakeStorage {
@@ -57,7 +88,15 @@ impl DraftRepository for FakeStorage {
     }
     fn save_draft(&self, _character: &Character) -> Result<(), StoreError> {
         *self.save_count.borrow_mut() += 1;
-        Ok(())
+        if self.draft_save_error.get() {
+            Err(StoreError::Io {
+                operation: "guardar",
+                path: "draft.json".into(),
+                source: std::io::Error::other("fallo de prueba"),
+            })
+        } else {
+            Ok(())
+        }
     }
     fn delete_draft(&self, _id: risus_core::CharacterId) -> Result<bool, StoreError> {
         Ok(false)
@@ -139,6 +178,7 @@ fn game_dice_adjust_by_exactly_one_and_stay_within_bounds() {
 fn initial_state_uses_default_settings_when_settings_are_corrupt() {
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: true,
         save_count: Rc::new(RefCell::new(0)),
     });
@@ -156,6 +196,7 @@ fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
     let count = Rc::new(RefCell::new(0));
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: false,
         save_count: Rc::clone(&count),
     });
@@ -171,6 +212,107 @@ fn draft_saver_batches_changes_and_cancel_discards_pending_save() {
     saver.cancel();
     saver.flush().expect("flush cancelado");
     assert_eq!(*count.borrow(), 1);
+}
+
+#[test]
+fn failed_draft_flush_preserves_pending_save_for_retry() {
+    let count = Rc::new(RefCell::new(0));
+    let draft_save_error = Rc::new(Cell::new(true));
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        draft_save_error: Rc::clone(&draft_save_error),
+        settings_error: false,
+        save_count: Rc::clone(&count),
+    });
+    let mut saver = DraftSaver::new(storage);
+    saver.mark_changed(Character::new("Borrador", 10));
+
+    assert!(saver.flush().is_err());
+    assert!(saver.pending.is_some());
+
+    draft_save_error.set(false);
+    saver.flush().expect("retry de borrador");
+    assert!(saver.pending.is_none());
+}
+
+#[test]
+fn draft_timer_reports_failure_once_and_recovers() {
+    let count = Rc::new(RefCell::new(0));
+    let draft_save_error = Rc::new(Cell::new(true));
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        draft_save_error: Rc::clone(&draft_save_error),
+        settings_error: false,
+        save_count: Rc::clone(&count),
+    });
+    let errors = Rc::new(Cell::new(0));
+    let successes = Rc::new(Cell::new(0));
+    let character = Character::new("Borrador", 10);
+
+    let error_count = Rc::clone(&errors);
+    let success_count = Rc::clone(&successes);
+    DraftSaver::save_and_report(&storage, &character, &|result| match result {
+        Ok(()) => success_count.set(success_count.get() + 1),
+        Err(_) => error_count.set(error_count.get() + 1),
+    });
+    assert_eq!(errors.get(), 1);
+    assert_eq!(successes.get(), 0);
+
+    draft_save_error.set(false);
+    let error_count = Rc::clone(&errors);
+    let success_count = Rc::clone(&successes);
+    DraftSaver::save_and_report(&storage, &character, &|result| match result {
+        Ok(()) => success_count.set(success_count.get() + 1),
+        Err(_) => error_count.set(error_count.get() + 1),
+    });
+    assert_eq!(errors.get(), 1);
+    assert_eq!(successes.get(), 1);
+}
+
+#[test]
+fn editor_save_path_saves_name_only_edit_of_advanced_character() {
+    let count = Rc::new(RefCell::new(0));
+    let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
+        draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
+        settings_error: false,
+        save_count: Rc::clone(&count),
+    });
+    let (mut initial_state, _) = load_initial_state(storage);
+    initial_state.picker = Rc::new(CancelPicker);
+    let state = Rc::new(RefCell::new(initial_state));
+    let window = super::MainWindow::new().expect("crear ventana");
+
+    let mut character = Character::new("Aventurero", 10);
+    character.cliches = [("Vikingo", 4), ("Apostador", 3), ("Mujeriego", 3)]
+        .into_iter()
+        .map(|(name, dice)| Cliche {
+            name: name.to_string(),
+            dice,
+            double_pump: false,
+            tools: String::new(),
+        })
+        .collect();
+    apply_advancement(
+        &mut character,
+        0,
+        vec![2, 2, 2, 2],
+        AdvancementMode::Adventure,
+        "Primera aventura",
+        None,
+    )
+    .expect("avance");
+
+    open_editor(&window, &state, character);
+    window.set_character_name("Renombrado".into());
+    save_draft(&window, &state);
+
+    assert_eq!(state.borrow().library.all().len(), 1);
+    assert_eq!(state.borrow().library.all()[0].name, "Renombrado");
+
+    super::import_character(&window, &state);
+
+    assert!(!state.borrow().io_pending);
 }
 
 #[test]
@@ -204,6 +346,7 @@ fn sync_model_updates_equal_and_different_lengths() {
 fn character_library_updates_cache_only_after_successful_save() {
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: false,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: false,
         save_count: Rc::new(RefCell::new(0)),
     });
@@ -217,6 +360,7 @@ fn character_library_updates_cache_only_after_successful_save() {
 fn initial_state_drops_corrupt_draft_with_warning() {
     let storage: Rc<dyn CharacterStorage> = Rc::new(FakeStorage {
         draft_error: true,
+        draft_save_error: Rc::new(Cell::new(false)),
         settings_error: false,
         save_count: Rc::new(RefCell::new(0)),
     });

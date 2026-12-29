@@ -45,18 +45,20 @@ pub fn request_import() -> Result<(), String> {
     })
 }
 
-pub fn request_export(path: &str, filename: &str, share: bool) -> Result<(), String> {
+pub fn request_export(contents: &[u8], filename: &str, share: bool) -> Result<(), String> {
     with_activity(|env, activity| {
-        let path = env.new_string(path).map_err(|error| error.to_string())?;
+        let contents = env
+            .byte_array_from_slice(contents)
+            .map_err(|error| error.to_string())?;
         let filename = env
             .new_string(filename)
             .map_err(|error| error.to_string())?;
         env.call_method(
             activity,
             "requestExport",
-            "(Ljava/lang/String;Ljava/lang/String;Z)V",
+            "([BLjava/lang/String;Z)V",
             &[
-                JValue::Object(&path),
+                JValue::Object(&contents),
                 JValue::Object(&filename),
                 JValue::Bool(u8::from(share)),
             ],

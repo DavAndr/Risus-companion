@@ -19,10 +19,16 @@ impl FilePicker for AndroidFilePicker {
         contents: Vec<u8>,
         on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
     ) {
-        let _ = contents;
-        match crate::android_bridge::request_export(suggested_name, suggested_name, false) {
-            Ok(()) => on_done(Ok(())),
-            Err(error) => on_done(Err(PlatformError::Failure(error))),
+        match super::request_android_export(
+            suggested_name,
+            contents,
+            false,
+            crate::android_bridge::request_export,
+        ) {
+            Ok(()) => {
+                let _ = on_done;
+            }
+            Err(error) => on_done(Err(error)),
         }
     }
 
@@ -32,10 +38,16 @@ impl FilePicker for AndroidFilePicker {
         contents: Vec<u8>,
         on_done: Box<dyn FnOnce(Result<(), PlatformError>)>,
     ) {
-        let _ = contents;
-        match crate::android_bridge::request_export(suggested_name, suggested_name, true) {
-            Ok(()) => on_done(Ok(())),
-            Err(error) => on_done(Err(PlatformError::Failure(error))),
+        match super::request_android_export(
+            suggested_name,
+            contents,
+            true,
+            crate::android_bridge::request_export,
+        ) {
+            Ok(()) => {
+                let _ = on_done;
+            }
+            Err(error) => on_done(Err(error)),
         }
     }
 }
